@@ -1,5 +1,8 @@
 # WonderfulCureSUCH
 
+[![CI](https://github.com/FQingLars/WonderfulCureSUCH/actions/workflows/ci.yml/badge.svg)](https://github.com/FQingLars/WonderfulCureSUCH/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
 Статистический анализатор курсовых и научных работ. Считает перплексию,
 энтропию, ранговые метрики, кривизну логарифма правдоподобия и burstiness по
 тексту, используя локальную языковую модель Hugging Face.
@@ -282,6 +285,21 @@ uv run pytest -m slow
 
 Если модель не скачана, slow-тест пропускается.
 
+### Замеры производительности
+
+Полный прогон с таймингами по этапам:
+
+```bash
+uv run python benchmarks/benchmark_analysis.py path/to/work.pdf \
+  --model Qwen/Qwen2.5-0.5B \
+  --local-files-only \
+  --repeat 2 \
+  --json-out reports/benchmark.json
+```
+
+Подробнее — [`benchmarks/README.md`](benchmarks/README.md). Замеры зависят от
+железа и настроек модели; сравнивайте их только в одинаковых условиях.
+
 ## Структура проекта
 
 ```text
@@ -292,6 +310,7 @@ src/wonderful_cure/
 ├── config.py        # TOML-конфигурация на Pydantic
 └── cli.py           # CLI и сборка зависимостей
 tests/               # быстрые тесты и slow-интеграция
+benchmarks/          # замеры полного сценария анализа
 models/              # локальные модели, не коммитятся
 reports/             # результаты анализа, не коммитятся
 ```
@@ -311,3 +330,7 @@ DocumentReader → нормализация → сегментация → Docum
 - Эмпирическая шкала не является калиброванной вероятностью.
 - Документ оценивается целиком; доля отдельных AI-фрагментов не вычисляется.
 - Для сравнения работ используйте одну и ту же модель и настройки окна.
+
+## Лицензия
+
+MIT. См. [LICENSE](LICENSE).

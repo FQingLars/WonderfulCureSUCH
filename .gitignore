@@ -22,8 +22,9 @@ reports/
 models/*
 !models/README.md
 
-# Internal agent instructions
+# Internal agent instructions and tooling
 AGENTS.md
+.serena/
 
 # Environment and secrets
 .env
