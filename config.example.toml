@@ -1,0 +1,13 @@
+[model]
+name = "Qwen/Qwen2.5-0.5B"
+revision = "main"
+local_dir = "models"
+device = "auto"
+dtype = "auto"
+max_context_tokens = 512
+stride_tokens = 128
+local_files_only = false
+trust_remote_code = false
+
+[analysis]
+min_sentence_tokens = 3
