@@ -17,10 +17,11 @@ htmlcov/
 dist/
 build/
 
-# Local reports and downloaded models
+# Local reports, downloaded models and evaluation datasets
 reports/
 models/*
 !models/README.md
+datasets/
 
 # Internal agent instructions and tooling
 AGENTS.md

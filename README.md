@@ -372,17 +372,32 @@ uv run python benchmarks/benchmark_analysis.py path/to/work.pdf \
 Подробнее — [`benchmarks/README.md`](benchmarks/README.md). Замеры зависят от
 железа и настроек модели; сравнивайте их только в одинаковых условиях.
 
+### Эксперимент с фильтром Калмана
+
+Исследовательский эксперимент по разделению сигнала и шума в последовательностях
+оценок предложений (не калибровка и не часть основного CLI):
+
+```bash
+uv run python calibration/kalman_experiment.py --seed 0 \
+  --json-out reports/kalman-experiment.json
+```
+
+Чистая математика фильтра и сглаживателя лежит в
+`src/wonderful_cure/domain/sequence.py`; описание модели, метрик и ограничений —
+в [`calibration/README.md`](calibration/README.md).
+
 ## Структура проекта
 
 ```text
 src/wonderful_cure/
-├── domain/          # модели данных, метрики, эмпирическая интерпретация
+├── domain/          # модели данных, метрики, эмпирическая интерпретация, sequence
 ├── application/     # порты и сценарий анализа
 ├── infrastructure/  # читатели, HF-скоринг, отчёты, PNG, разметка DOCX/PDF
 ├── config.py        # TOML-конфигурация на Pydantic
 └── cli.py           # CLI и сборка зависимостей
 tests/               # быстрые тесты и slow-интеграция
 benchmarks/          # замеры полного сценария анализа
+calibration/         # офлайн-эксперименты и будущая калибровка
 models/              # локальные модели, не коммитятся
 reports/             # результаты анализа, не коммитятся
 ```
