@@ -39,11 +39,20 @@ def _resolve_device(device: str) -> torch.device:
     return torch.device("cpu")
 
 
+def _cpu_supports_bfloat16() -> bool:
+    """Whether the CPU has native BF16 kernels (AVX512-BF16)."""
+
+    check = getattr(torch.cpu, "_is_avx512_bf16_supported", None)
+    return bool(check()) if callable(check) else False
+
+
 def _resolve_dtype(dtype: str, device: torch.device) -> torch.dtype:
     if dtype != "auto":
         return _DTYPE_MAP[dtype]
     if device.type == "cuda":
         return torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
+    if device.type == "cpu" and _cpu_supports_bfloat16():
+        return torch.bfloat16
     return torch.float32
 
 

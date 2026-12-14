@@ -9,6 +9,7 @@ import torch
 from tests.factories import document_with_sentences
 from wonderful_cure.config import ModelConfig
 from wonderful_cure.errors import ModelNotAvailableError, ScoringError
+from wonderful_cure.infrastructure import hf_scorer
 from wonderful_cure.infrastructure.hf_scorer import (
     HfTokenScorer,
     _entropy_from_log_probs,
@@ -76,6 +77,22 @@ def test_device_and_dtype_resolution_for_explicit_cpu() -> None:
     assert _resolve_device("cpu") == torch.device("cpu")
     assert _resolve_dtype("float32", torch.device("cpu")) == torch.float32
     assert _resolve_dtype("float16", torch.device("cpu")) == torch.float16
+
+
+def test_auto_dtype_uses_bfloat16_on_supported_cpu(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(hf_scorer, "_cpu_supports_bfloat16", lambda: True)
+
+    assert _resolve_dtype("auto", torch.device("cpu")) == torch.bfloat16
+
+
+def test_auto_dtype_falls_back_to_float32_on_unsupported_cpu(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(hf_scorer, "_cpu_supports_bfloat16", lambda: False)
+
+    assert _resolve_dtype("auto", torch.device("cpu")) == torch.float32
 
 
 def test_entropy_treats_impossible_tokens_as_zero_contribution() -> None:

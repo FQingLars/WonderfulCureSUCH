@@ -125,7 +125,7 @@ uv run wonderful-cure analyze PATH [OPTIONS]
 | `--model TEXT` | Hugging Face repo id или путь к локальной модели |
 | `--revision TEXT` | ветка, тег или commit модели |
 | `--device` | `auto`, `cpu`, `cuda` или `mps`; по умолчанию `auto` |
-| `--dtype` | `auto`, `float32`, `float16` или `bfloat16` |
+| `--dtype` | `auto`, `float32`, `float16` или `bfloat16`; `auto` выбирает BF16 на CUDA и CPU с AVX512-BF16, иначе float32 |
 | `--max-context-tokens INT` | размер окна скоринга, по умолчанию `512` |
 | `--stride-tokens INT` | перекрытие окон, по умолчанию `128` |
 | `--local-files-only` | не обращаться к сети; модель должна быть скачана |
@@ -137,6 +137,8 @@ uv run wonderful-cure analyze PATH [OPTIONS]
 | `-v, --verbose` | подробный лог |
 
 Параметры CLI переопределяют значения из конфигурационного файла.
+
+`dtype = "auto"` на CPU выбирает `bfloat16`, если процессор поддерживает AVX512-BF16, иначе `float32`. На CUDA выбирается `bfloat16` или `float16`. Для строгого воспроизведения используйте `--dtype float32`.
 
 ### `download-model`
 
