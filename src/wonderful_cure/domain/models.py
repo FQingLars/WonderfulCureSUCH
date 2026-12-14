@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import Literal
 
 
 @dataclass(frozen=True, slots=True)
@@ -128,6 +129,27 @@ class EmpiricalInterpretation:
 
 
 @dataclass(frozen=True, slots=True)
+class SentenceInterpretation:
+    """Empirical interpretation for one sentence.
+
+    Sentences with too few tokens have ``status == "insufficient_tokens"`` and
+    no score, levels or components.
+    """
+
+    index: int
+    start: int
+    end: int
+    token_count: int
+    method_version: str
+    status: Literal["scored", "insufficient_tokens"]
+    score: float | None = None
+    primary_level_key: str | None = None
+    primary_level_label: str | None = None
+    levels: tuple[FuzzyLevel, ...] = ()
+    components: tuple[InterpretationComponent, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
 class AnalysisReport:
     schema_version: int
     tool_version: str
@@ -137,6 +159,7 @@ class AnalysisReport:
     sentence_stats: tuple[SentenceStats, ...]
     warnings: tuple[str, ...]
     interpretation: EmpiricalInterpretation | None = None
+    sentence_interpretations: tuple[SentenceInterpretation, ...] = ()
 
     def metric(self, name: str) -> MetricResult:
         for result in self.metrics:

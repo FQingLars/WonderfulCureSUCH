@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
 from wonderful_cure import __version__
@@ -18,8 +19,17 @@ from wonderful_cure.domain.models import (
     AnalysisReport,
     Document,
     DocumentInfo,
+    ScoredDocument,
 )
 from wonderful_cure.errors import EmptyDocumentError
+
+
+@dataclass(frozen=True, slots=True)
+class AnalysisResult:
+    """Report plus the scored document needed for native sentence markup."""
+
+    report: AnalysisReport
+    scored: ScoredDocument
 
 
 class AnalyzeDocument:
@@ -43,6 +53,9 @@ class AnalyzeDocument:
         self._schema_version = schema_version
 
     def __call__(self, path: Path) -> AnalysisReport:
+        return self.run(path).report
+
+    def run(self, path: Path) -> AnalysisResult:
         loaded = self._reader.read(path)
         text = self._normalizer.normalize(loaded.text)
         if not text.strip():
@@ -63,7 +76,7 @@ class AnalyzeDocument:
         stats = sentence_stats(scored, min_tokens=1)
         warnings = tuple(dict.fromkeys((*loaded.warnings, *scored.warnings)))
 
-        return AnalysisReport(
+        report = AnalysisReport(
             schema_version=self._schema_version,
             tool_version=__version__,
             document=DocumentInfo(
@@ -77,3 +90,4 @@ class AnalyzeDocument:
             sentence_stats=stats,
             warnings=warnings,
         )
+        return AnalysisResult(report=report, scored=scored)

@@ -1,9 +1,16 @@
 from __future__ import annotations
 
+import math
+
 import pytest
 
-from tests.factories import metric_report
-from wonderful_cure.domain.interpretation import DISCLAIMER, interpret_empirically
+from tests.factories import metric_report, scored_document
+from wonderful_cure.domain.interpretation import (
+    DISCLAIMER,
+    SENTENCE_METHOD_VERSION,
+    interpret_empirically,
+    interpret_sentences,
+)
 from wonderful_cure.errors import MetricError
 
 
@@ -83,3 +90,52 @@ def test_interpretation_requires_all_metrics() -> None:
 def test_interpretation_requires_normalized_entropy() -> None:
     with pytest.raises(MetricError, match="нормированная энтропия"):
         interpret_empirically(metric_report(entropy_normalized=None))
+
+
+def test_sentence_interpretation_marks_short_sentences_as_insufficient() -> None:
+    scored = scored_document([[math.log(0.5), math.log(0.5), math.log(0.5)]])
+
+    result = interpret_sentences(scored, min_tokens=8)
+
+    assert len(result) == 1
+    assert result[0].status == "insufficient_tokens"
+    assert result[0].token_count == 3
+    assert result[0].score is None
+    assert result[0].primary_level_key is None
+    assert result[0].levels == ()
+    assert result[0].components == ()
+
+
+def test_sentence_interpretation_scores_long_enough_sentences() -> None:
+    scored = scored_document(
+        [[math.log(0.5)] * 4],
+        ranks=[[1, 2, 5, 10]],
+        entropies=[[0.5, 0.5, 0.5, 0.5]],
+        vocab_size=100,
+    )
+
+    result = interpret_sentences(scored, min_tokens=3)
+
+    assert len(result) == 1
+    item = result[0]
+    assert item.status == "scored"
+    assert item.method_version == SENTENCE_METHOD_VERSION
+    assert item.token_count == 4
+    assert item.score is not None
+    assert 0.0 <= item.score <= 1.0
+    assert item.primary_level_key is not None
+    assert sum(level.membership for level in item.levels) == pytest.approx(1.0)
+    assert sum(component.weight for component in item.components) == pytest.approx(1.0)
+    assert [component.key for component in item.components] == [
+        "perplexity",
+        "entropy",
+        "rank_mean",
+        "rank_top1",
+    ]
+
+
+def test_sentence_interpretation_rejects_zero_min_tokens() -> None:
+    scored = scored_document([[math.log(0.5)]])
+
+    with pytest.raises(ValueError):
+        interpret_sentences(scored, min_tokens=0)

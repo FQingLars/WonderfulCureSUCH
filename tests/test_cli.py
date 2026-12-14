@@ -1,16 +1,18 @@
 from __future__ import annotations
 
 import json
+import zipfile
 from pathlib import Path
 
 import pytest
+from docx import Document as create_docx
 from typer.testing import CliRunner
 
 from tests.factories import model_info
 from wonderful_cure import cli
 from wonderful_cure.config import ModelConfig
 from wonderful_cure.domain.models import Document, ScoredDocument, TokenScore
-from wonderful_cure.errors import ConfigurationError
+from wonderful_cure.errors import ConfigurationError, ReportError
 
 
 class FakeScorer:
@@ -57,6 +59,7 @@ def _build_config(**overrides: object) -> object:
         "local_files_only": False,
         "trust_remote_code": False,
         "min_sentence_tokens": None,
+        "min_marked_tokens": None,
     }
     values.update(overrides)
     return cli._build_config(**values)  # type: ignore[arg-type]
@@ -73,6 +76,7 @@ def test_build_config_applies_cli_overrides() -> None:
         local_files_only=True,
         trust_remote_code=True,
         min_sentence_tokens=2,
+        min_marked_tokens=4,
     )
 
     assert config.model.name == "test/model"  # type: ignore[attr-defined]
@@ -84,6 +88,7 @@ def test_build_config_applies_cli_overrides() -> None:
     assert config.model.local_files_only is True  # type: ignore[attr-defined]
     assert config.model.trust_remote_code is True  # type: ignore[attr-defined]
     assert config.analysis.min_sentence_tokens == 2  # type: ignore[attr-defined]
+    assert config.analysis.min_marked_tokens == 4  # type: ignore[attr-defined]
 
 
 def test_build_config_rejects_stride_not_smaller_than_window() -> None:
@@ -104,8 +109,9 @@ def test_cli_analyze_writes_json_report(tmp_path: Path, monkeypatch: pytest.Monk
 
     assert result.exit_code == 0, result.output
     data = json.loads(output.read_text(encoding="utf-8"))
-    assert data["schema_version"] == 2
+    assert data["schema_version"] == 3
     assert data["empirical_interpretation"]["primary_level"]["label"]
+    assert len(data["sentence_interpretations"]) == 2
     assert data["document"]["source"] == str(source)
     assert data["document"]["format"] == "txt"
     assert set(data["metrics"]) == {
@@ -150,3 +156,50 @@ def test_cli_analyze_writes_png_chart(
 
     assert result.exit_code == 0, result.output
     assert output.read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
+
+
+def test_cli_analyze_writes_marked_docx(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source = tmp_path / "doc.docx"
+    doc = create_docx()
+    doc.add_paragraph("Привет мир. Это тест.")
+    doc.save(source)
+    output = tmp_path / "marked.docx"
+    monkeypatch.setattr(cli, "HfTokenScorer", FakeScorer)
+
+    result = CliRunner().invoke(
+        cli.app,
+        [
+            "analyze",
+            str(source),
+            "--quiet",
+            "--min-marked-tokens",
+            "1",
+            "--marked-out",
+            str(output),
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    with zipfile.ZipFile(output) as archive:
+        xml = archive.read("word/document.xml").decode("utf-8")
+    assert "w:shd" in xml
+    assert any(
+        color in xml for color in ("C8E6C9", "DCEDC8", "FFF59D", "FFCC80", "EF9A9A", "E0E0E0")
+    )
+
+
+def test_main_exits_with_clear_code_on_analysis_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def fail() -> None:
+        raise ReportError("понятная ошибка")
+
+    monkeypatch.setattr(cli, "app", fail)
+
+    with pytest.raises(SystemExit) as error:
+        cli.main()
+
+    assert error.value.code == 2

@@ -12,7 +12,7 @@ from pydantic import ValidationError
 
 from wonderful_cure.application.pipeline import AnalyzeDocument
 from wonderful_cure.config import AppConfig, load_config, with_model_overrides
-from wonderful_cure.domain.interpretation import interpret_empirically
+from wonderful_cure.domain.interpretation import interpret_empirically, interpret_sentences
 from wonderful_cure.domain.metrics import (
     BurstinessMetric,
     CurvatureMetric,
@@ -23,6 +23,11 @@ from wonderful_cure.domain.metrics import (
 from wonderful_cure.errors import AnalysisError, ConfigurationError
 from wonderful_cure.infrastructure.hf_scorer import HfTokenScorer
 from wonderful_cure.infrastructure.interpretation_plot import write_interpretation_png
+from wonderful_cure.infrastructure.marking import (
+    marked_legend,
+    validate_marked_output,
+    write_marked_document,
+)
 from wonderful_cure.infrastructure.model_store import LocalModelStore
 from wonderful_cure.infrastructure.readers import (
     CompositeDocumentReader,
@@ -50,6 +55,7 @@ def _build_config(
     local_files_only: bool,
     trust_remote_code: bool,
     min_sentence_tokens: int | None,
+    min_marked_tokens: int | None,
 ) -> AppConfig:
     model_updates: dict[str, object] = {}
     if model is not None:
@@ -70,11 +76,14 @@ def _build_config(
         model_updates["trust_remote_code"] = True
 
     config = with_model_overrides(load_config(config_path), model_updates)
-    if min_sentence_tokens is None:
+    if min_sentence_tokens is None and min_marked_tokens is None:
         return config
 
     data = config.model_dump()
-    data["analysis"]["min_sentence_tokens"] = min_sentence_tokens
+    if min_sentence_tokens is not None:
+        data["analysis"]["min_sentence_tokens"] = min_sentence_tokens
+    if min_marked_tokens is not None:
+        data["analysis"]["min_marked_tokens"] = min_marked_tokens
     try:
         return AppConfig.model_validate(data)
     except ValidationError as exc:
@@ -131,6 +140,18 @@ def analyze(
         int | None,
         typer.Option("--min-sentence-tokens", min=1, help="Минимум токенов для burstiness."),
     ] = None,
+    min_marked_tokens: Annotated[
+        int | None,
+        typer.Option(
+            "--min-marked-tokens",
+            min=1,
+            help="Минимум токенов для оценки предложения при разметке.",
+        ),
+    ] = None,
+    marked_out: Annotated[
+        Path | None,
+        typer.Option("--marked-out", help="Куда сохранить DOCX/PDF с подсветкой предложений."),
+    ] = None,
     json_out: Annotated[
         Path | None,
         typer.Option("--json-out", "-o", help="Куда записать JSON-отчёт."),
@@ -155,6 +176,9 @@ def analyze(
         format="%(message)s",
     )
 
+    if marked_out is not None:
+        validate_marked_output(path, marked_out, path.suffix.lower().lstrip("."))
+
     config = _build_config(
         config_path,
         model=model,
@@ -166,6 +190,7 @@ def analyze(
         local_files_only=local_files_only,
         trust_remote_code=trust_remote_code,
         min_sentence_tokens=min_sentence_tokens,
+        min_marked_tokens=min_marked_tokens,
     )
 
     pipeline = AnalyzeDocument(
@@ -182,12 +207,37 @@ def analyze(
         ),
     )
 
-    report = pipeline(path)
+    result = pipeline.run(path)
+    report = result.report
     interpretation = interpret_empirically(report)
-    report = replace(report, schema_version=2, interpretation=interpretation)
+    sentence_interpretations = interpret_sentences(
+        result.scored,
+        min_tokens=config.analysis.min_marked_tokens,
+    )
+    report = replace(
+        report,
+        schema_version=3,
+        interpretation=interpretation,
+        sentence_interpretations=sentence_interpretations,
+    )
+
+    if marked_out is not None:
+        marking_warnings = write_marked_document(
+            path,
+            marked_out,
+            result.scored.document,
+            sentence_interpretations,
+        )
+        if marking_warnings:
+            report = replace(
+                report,
+                warnings=tuple(dict.fromkeys((*report.warnings, *marking_warnings))),
+            )
 
     if not quiet:
         typer.echo(ConsoleReportWriter().render(report), nl=False)
+        if marked_out is not None:
+            typer.echo(marked_legend())
 
     if json_out is not None:
         json_out.parent.mkdir(parents=True, exist_ok=True)
@@ -199,6 +249,9 @@ def analyze(
         write_interpretation_png(report, interpretation, png_out)
         if not quiet:
             typer.echo(f"PNG: {png_out}")
+
+    if marked_out is not None and not quiet:
+        typer.echo(f"Разметка: {marked_out}")
 
 
 @app.command("download-model")
@@ -228,10 +281,10 @@ def main() -> None:
         app()
     except AnalysisError as exc:
         typer.echo(f"ошибка: {exc}", err=True)
-        raise typer.Exit(code=2) from exc
+        raise SystemExit(2) from None
     except KeyboardInterrupt:
         typer.echo("прервано", err=True)
-        raise typer.Exit(code=130) from None
+        raise SystemExit(130) from None
 
 
 if __name__ == "__main__":

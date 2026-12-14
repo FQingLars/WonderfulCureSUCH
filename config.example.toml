@@ -11,3 +11,4 @@ trust_remote_code = false
 
 [analysis]
 min_sentence_tokens = 3
+min_marked_tokens = 8

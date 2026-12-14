@@ -1341,6 +1341,15 @@ wheels = [
 ]
 
 [[package]]
+name = "pypdf"
+version = "7.4.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/5e/89/98266e12558e369c07befa926722c66d96b5316754a96e257229ba05a860/pypdf-7.4.0.tar.gz", hash = "sha256:dc7965d25055a11ede1fc1ea5c2a737505c46eb747f702f45b2c696eeaa524ec", size = 7294846, upload-time = "2026-12-14T15:14:10.134Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/71/66/ee656e10e45e7b452921a1dacf4a76878c89885fea815f96b1b55e07ec1a/pypdf-7.4.0-py3-none-any.whl", hash = "sha256:3a424a03c8eb7fee05a7224b74db97f117b2fadb1627bfdee0cf5b27561492e9", size = 439721, upload-time = "2026-12-14T15:14:08.246Z" },
+]
+
+[[package]]
 name = "pypdfium2"
 version = "5.15.2"
 source = { registry = "https://pypi.org/simple" }
@@ -1854,6 +1863,7 @@ dependencies = [
     { name = "matplotlib" },
     { name = "pdfplumber" },
     { name = "pydantic" },
+    { name = "pypdf" },
     { name = "python-docx" },
     { name = "razdel" },
     { name = "sentencepiece" },
@@ -1878,6 +1888,7 @@ requires-dist = [
     { name = "matplotlib", specifier = ">=3.9,<4" },
     { name = "pdfplumber", specifier = ">=0.11,<1" },
     { name = "pydantic", specifier = ">=2.10,<3" },
+    { name = "pypdf", specifier = ">=7.4.0" },
     { name = "python-docx", specifier = ">=1.1,<2" },
     { name = "razdel", specifier = ">=0.5,<1" },
     { name = "sentencepiece", specifier = ">=0.2,<1" },

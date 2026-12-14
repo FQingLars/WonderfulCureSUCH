@@ -5,8 +5,36 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from wonderful_cure.domain.models import AnalysisReport, EmpiricalInterpretation
+from wonderful_cure.domain.models import (
+    AnalysisReport,
+    EmpiricalInterpretation,
+    FuzzyLevel,
+    InterpretationComponent,
+    SentenceInterpretation,
+)
 from wonderful_cure.infrastructure.formatting import format_number, format_percent
+
+
+def _level_to_dict(level: FuzzyLevel) -> dict[str, Any]:
+    return {
+        "key": level.key,
+        "label": level.label,
+        "center": level.center,
+        "membership": level.membership,
+    }
+
+
+def _component_to_dict(component: InterpretationComponent) -> dict[str, Any]:
+    return {
+        "key": component.key,
+        "label": component.label,
+        "raw": component.raw,
+        "score": component.score,
+        "weight": component.weight,
+        "anchor_human": component.anchor_human,
+        "anchor_ai": component.anchor_ai,
+        "scale": component.scale,
+    }
 
 
 def _interpretation_to_dict(interpretation: EmpiricalInterpretation) -> dict[str, Any]:
@@ -17,29 +45,30 @@ def _interpretation_to_dict(interpretation: EmpiricalInterpretation) -> dict[str
             "key": interpretation.primary_level_key,
             "label": interpretation.primary_level_label,
         },
-        "levels": [
-            {
-                "key": level.key,
-                "label": level.label,
-                "center": level.center,
-                "membership": level.membership,
-            }
-            for level in interpretation.levels
-        ],
-        "components": [
-            {
-                "key": component.key,
-                "label": component.label,
-                "raw": component.raw,
-                "score": component.score,
-                "weight": component.weight,
-                "anchor_human": component.anchor_human,
-                "anchor_ai": component.anchor_ai,
-                "scale": component.scale,
-            }
-            for component in interpretation.components
-        ],
+        "levels": [_level_to_dict(level) for level in interpretation.levels],
+        "components": [_component_to_dict(component) for component in interpretation.components],
         "disclaimer": interpretation.disclaimer,
+    }
+
+
+def _sentence_interpretation_to_dict(item: SentenceInterpretation) -> dict[str, Any]:
+    primary_level: dict[str, str] | None = None
+    if item.primary_level_key is not None and item.primary_level_label is not None:
+        primary_level = {
+            "key": item.primary_level_key,
+            "label": item.primary_level_label,
+        }
+    return {
+        "index": item.index,
+        "start": item.start,
+        "end": item.end,
+        "token_count": item.token_count,
+        "method_version": item.method_version,
+        "status": item.status,
+        "score": item.score,
+        "primary_level": primary_level,
+        "levels": [_level_to_dict(level) for level in item.levels],
+        "components": [_component_to_dict(component) for component in item.components],
     }
 
 
@@ -74,6 +103,9 @@ def report_to_dict(report: AnalysisReport) -> dict[str, Any]:
                 "perplexity": item.perplexity,
             }
             for item in report.sentence_stats
+        ],
+        "sentence_interpretations": [
+            _sentence_interpretation_to_dict(item) for item in report.sentence_interpretations
         ],
         "warnings": list(report.warnings),
     }

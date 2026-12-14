@@ -18,6 +18,7 @@ def test_defaults_are_valid() -> None:
     assert config.model.max_context_tokens == 512
     assert config.model.stride_tokens == 128
     assert config.analysis.min_sentence_tokens == 3
+    assert config.analysis.min_marked_tokens == 8
 
 
 def test_load_config_reads_toml(tmp_path: Path) -> None:
@@ -35,6 +36,7 @@ local_files_only = true
 
 [analysis]
 min_sentence_tokens = 5
+min_marked_tokens = 10
 """,
         encoding="utf-8",
     )
@@ -49,6 +51,7 @@ min_sentence_tokens = 5
     assert config.model.stride_tokens == 16
     assert config.model.local_files_only is True
     assert config.analysis.min_sentence_tokens == 5
+    assert config.analysis.min_marked_tokens == 10
 
 
 def test_load_config_without_path_returns_defaults() -> None:

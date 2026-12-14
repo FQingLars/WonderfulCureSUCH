@@ -38,6 +38,7 @@ class AnalysisConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     min_sentence_tokens: int = Field(default=3, ge=1)
+    min_marked_tokens: int = Field(default=8, ge=1)
 
 
 class AppConfig(BaseModel):

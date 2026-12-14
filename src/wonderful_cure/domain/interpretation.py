@@ -7,8 +7,10 @@ not a probability, a percentage of AI-written text, or evidence of authorship.
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping
 from dataclasses import dataclass
 
+from wonderful_cure.domain.metrics import tokens_by_sentence
 from wonderful_cure.domain.models import (
     AnalysisReport,
     EmpiricalInterpretation,
@@ -16,10 +18,13 @@ from wonderful_cure.domain.models import (
     InterpretationComponent,
     MetricResult,
     MetricValue,
+    ScoredDocument,
+    SentenceInterpretation,
 )
 from wonderful_cure.errors import MetricError
 
 METHOD_VERSION = "empirical-ai-likeness-v1"
+SENTENCE_METHOD_VERSION = "empirical-ai-likeness-sentence-v1"
 
 DISCLAIMER = (
     "Эмпирическая оценка AI-похожести по фиксированным ориентирам. "
@@ -58,6 +63,15 @@ _ANCHORS = (
     _Anchor("rank_mean", "Средний ранг", human=500.0, ai=10.0, weight=0.15, scale="log"),
     _Anchor("rank_top1", "Top-1", human=0.30, ai=0.70, weight=0.15, scale="linear"),
     _Anchor("burstiness", "Burstiness", human=0.70, ai=0.20, weight=0.20, scale="linear"),
+)
+
+# Burstiness is a document-level statistic, so sentence scoring omits it and
+# redistributes its weight proportionally (all weights divided by 0.80).
+_SENTENCE_ANCHORS = (
+    _Anchor("perplexity", "Перплексия", human=30.0, ai=5.0, weight=0.375, scale="log"),
+    _Anchor("entropy", "Энтропия", human=0.40, ai=0.10, weight=0.25, scale="linear"),
+    _Anchor("rank_mean", "Средний ранг", human=500.0, ai=10.0, weight=0.1875, scale="log"),
+    _Anchor("rank_top1", "Top-1", human=0.30, ai=0.70, weight=0.1875, scale="linear"),
 )
 
 
@@ -117,6 +131,32 @@ def _levels(score: float) -> tuple[FuzzyLevel, ...]:
     return tuple(levels)
 
 
+def _build_components(
+    raw_values: Mapping[str, float],
+    anchors: tuple[_Anchor, ...],
+) -> tuple[InterpretationComponent, ...]:
+    return tuple(
+        InterpretationComponent(
+            key=anchor.key,
+            label=anchor.label,
+            raw=raw_values[anchor.key],
+            score=_normalize(raw_values[anchor.key], anchor),
+            weight=anchor.weight,
+            anchor_human=anchor.human,
+            anchor_ai=anchor.ai,
+            scale=anchor.scale,
+        )
+        for anchor in anchors
+    )
+
+
+def _weighted_score(components: tuple[InterpretationComponent, ...]) -> float:
+    total_weight = sum(component.weight for component in components)
+    if not math.isclose(total_weight, 1.0, abs_tol=1e-9):
+        raise MetricError(f"сумма весов интерпретации должна быть 1.0, получено {total_weight}")
+    return sum(component.score * component.weight for component in components)
+
+
 def interpret_empirically(report: AnalysisReport) -> EmpiricalInterpretation:
     """Build a transparent empirical interpretation from five metrics.
 
@@ -142,25 +182,8 @@ def interpret_empirically(report: AnalysisReport) -> EmpiricalInterpretation:
         "burstiness": _number(dict(burstiness.values), "cv_nll", "burstiness"),
     }
 
-    components = tuple(
-        InterpretationComponent(
-            key=anchor.key,
-            label=anchor.label,
-            raw=raw_values[anchor.key],
-            score=_normalize(raw_values[anchor.key], anchor),
-            weight=anchor.weight,
-            anchor_human=anchor.human,
-            anchor_ai=anchor.ai,
-            scale=anchor.scale,
-        )
-        for anchor in _ANCHORS
-    )
-
-    total_weight = sum(component.weight for component in components)
-    if not math.isclose(total_weight, 1.0, abs_tol=1e-9):
-        raise MetricError(f"сумма весов интерпретации должна быть 1.0, получено {total_weight}")
-
-    score = sum(component.score * component.weight for component in components)
+    components = _build_components(raw_values, _ANCHORS)
+    score = _weighted_score(components)
     levels = _levels(score)
     primary = max(levels, key=lambda level: level.membership)
 
@@ -173,3 +196,73 @@ def interpret_empirically(report: AnalysisReport) -> EmpiricalInterpretation:
         components=components,
         disclaimer=DISCLAIMER,
     )
+
+
+def interpret_sentences(
+    scored: ScoredDocument,
+    min_tokens: int = 8,
+) -> tuple[SentenceInterpretation, ...]:
+    """Interpret every sentence with enough scored tokens.
+
+    Burstiness is omitted (it is a document-level statistic); the remaining
+    weights are renormalised. Sentences shorter than ``min_tokens`` are marked
+    as ``insufficient_tokens`` and receive no score.
+    """
+
+    if min_tokens < 1:
+        raise ValueError("min_tokens должен быть не меньше 1")
+
+    vocab_size = scored.model.vocab_size
+    entropy_scale = math.log(vocab_size) if vocab_size > 1 else None
+    grouped = tokens_by_sentence(scored)
+    results: list[SentenceInterpretation] = []
+
+    for sentence in scored.document.sentences:
+        tokens = grouped.get(sentence.index, [])
+        token_count = len(tokens)
+        if token_count < min_tokens:
+            results.append(
+                SentenceInterpretation(
+                    index=sentence.index,
+                    start=sentence.start,
+                    end=sentence.end,
+                    token_count=token_count,
+                    method_version=SENTENCE_METHOD_VERSION,
+                    status="insufficient_tokens",
+                )
+            )
+            continue
+
+        if entropy_scale is None:
+            raise MetricError("нормированная энтропия недоступна: неизвестен размер словаря")
+
+        nll_mean = sum(-token.logprob for token in tokens) / token_count
+        entropy_mean = sum(token.entropy for token in tokens) / token_count
+        raw_values = {
+            "perplexity": math.exp(nll_mean),
+            "entropy": entropy_mean / entropy_scale,
+            "rank_mean": sum(token.rank for token in tokens) / token_count,
+            "rank_top1": sum(1 for token in tokens if token.rank == 1) / token_count,
+        }
+        components = _build_components(raw_values, _SENTENCE_ANCHORS)
+        score = _weighted_score(components)
+        levels = _levels(score)
+        primary = max(levels, key=lambda level: level.membership)
+
+        results.append(
+            SentenceInterpretation(
+                index=sentence.index,
+                start=sentence.start,
+                end=sentence.end,
+                token_count=token_count,
+                method_version=SENTENCE_METHOD_VERSION,
+                status="scored",
+                score=score,
+                primary_level_key=primary.key,
+                primary_level_label=primary.label,
+                levels=levels,
+                components=components,
+            )
+        )
+
+    return tuple(results)
