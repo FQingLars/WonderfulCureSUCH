@@ -9,8 +9,10 @@ from wonderful_cure.domain.sequence import (
     SequenceObservation,
     detect_innovation_changes,
     kalman_log_likelihood,
+    kalman_log_likelihood_scheduled,
     observation_variance,
     run_kalman_filter,
+    run_kalman_filter_scheduled,
 )
 
 
@@ -125,6 +127,54 @@ def test_missing_observations_do_not_add_likelihood_terms() -> None:
     assert kalman_log_likelihood(with_gap, _config()) == pytest.approx(
         kalman_log_likelihood(present, _config())
     )
+
+
+def test_scheduled_constant_schedule_matches_constant_filter() -> None:
+    observations = (
+        SequenceObservation(index=0, value=10.0, token_count=1),
+        SequenceObservation(index=1, value=None, token_count=2),
+        SequenceObservation(index=2, value=9.0, token_count=1),
+    )
+    config = _config(change_threshold=2.0)
+    constant = run_kalman_filter(observations, config)
+    scheduled = run_kalman_filter_scheduled(observations, (config,) * 3)
+
+    assert scheduled.config == config
+    assert scheduled.step_configs == (config,) * 3
+    assert constant.step_configs == ()
+    assert scheduled.filtered_mean == pytest.approx(constant.filtered_mean)
+    assert scheduled.filtered_variance == pytest.approx(constant.filtered_variance)
+    assert scheduled.smoothed_mean == pytest.approx(constant.smoothed_mean)
+    assert scheduled.smoothed_variance == pytest.approx(constant.smoothed_variance)
+    assert scheduled.change_points == constant.change_points
+    assert kalman_log_likelihood_scheduled(observations, (config,) * 3) == pytest.approx(
+        kalman_log_likelihood(observations, config)
+    )
+
+
+def test_scheduled_smoother_uses_next_step_persistence() -> None:
+    observations = (
+        SequenceObservation(index=0, value=10.0, token_count=1),
+        SequenceObservation(index=1, value=10.0, token_count=1),
+    )
+    first = _config()
+    second = _config(persistence=0.5)
+
+    result = run_kalman_filter_scheduled(observations, (first, second))
+
+    assert result.predicted_mean == pytest.approx((0.0, 10.0 / 3.0))
+    assert result.filtered_mean == pytest.approx((20.0 / 3.0, 90.0 / 13.0))
+    assert result.smoothed_mean == pytest.approx((100.0 / 13.0, 90.0 / 13.0))
+    assert result.change_points == (0, 1)
+
+
+def test_scheduled_length_mismatch_is_rejected() -> None:
+    observations = (SequenceObservation(index=0, value=1.0, token_count=1),)
+
+    with pytest.raises(ValueError, match="количество конфигураций"):
+        run_kalman_filter_scheduled(observations, ())
+    with pytest.raises(ValueError, match="количество конфигураций"):
+        kalman_log_likelihood_scheduled(observations, ())
 
 
 def test_empty_sequence_is_rejected() -> None:

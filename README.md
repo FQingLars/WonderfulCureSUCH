@@ -386,6 +386,18 @@ uv run python calibration/kalman_experiment.py --seed 0 \
 `src/wonderful_cure/domain/sequence.py`; описание модели, метрик и ограничений —
 в [`calibration/README.md`](calibration/README.md).
 
+Отдельный эксперимент проверяет адаптацию `Q/R` по скользящим окнам — по
+локальному правдоподобию, корреляционной картине и банку конфигураций:
+
+```bash
+uv run python calibration/kalman_adaptive_experiment.py --seed 0 \
+  --json-out reports/kalman-adaptive-experiment.json
+```
+
+В синтетическом замере корреляционная оценка не дала выигрыша по RMSE;
+наиболее сбалансированным оказался вариант с локальным правдоподобием. Фильтр
+по-прежнему не входит в основной CLI.
+
 ## Структура проекта
 
 ```text

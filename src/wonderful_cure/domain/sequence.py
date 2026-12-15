@@ -72,7 +72,11 @@ class KalmanConfig:
 
 @dataclass(frozen=True, slots=True)
 class KalmanResult:
-    """Forward filter, offline RTS smoother and innovation diagnostics."""
+    """Forward filter, offline RTS smoother and innovation diagnostics.
+
+    ``config`` is the first step configuration.  ``step_configs`` is populated
+    only for a time-varying schedule; it is empty for a constant configuration.
+    """
 
     config: KalmanConfig
     filtered_mean: tuple[float, ...]
@@ -85,6 +89,7 @@ class KalmanResult:
     innovation_variances: tuple[float | None, ...]
     standardized_innovations: tuple[float | None, ...]
     change_points: tuple[int, ...]
+    step_configs: tuple[KalmanConfig, ...] = ()
 
 
 def _require_positive(name: str, value: float) -> None:
@@ -142,7 +147,7 @@ class _ForwardPass:
 
 def _forward_pass(
     observations: Sequence[SequenceObservation],
-    config: KalmanConfig,
+    configs: Sequence[KalmanConfig],
 ) -> _ForwardPass:
     filtered_mean: list[float] = []
     filtered_variance: list[float] = []
@@ -153,14 +158,13 @@ def _forward_pass(
     standardized: list[float | None] = []
     log_likelihood = 0.0
 
-    mean = config.initial_mean
-    variance = config.initial_variance
-    phi = config.persistence
-    phi_squared = phi * phi
+    mean = configs[0].initial_mean
+    variance = configs[0].initial_variance
 
-    for observation in observations:
+    for observation, config in zip(observations, configs, strict=True):
+        phi = config.persistence
         pred_mean = phi * mean
-        pred_variance = phi_squared * variance + config.process_variance
+        pred_variance = phi * phi * variance + config.process_variance
         predicted_mean.append(pred_mean)
         predicted_variance.append(pred_variance)
 
@@ -200,6 +204,67 @@ def _forward_pass(
     )
 
 
+def _validate_configs(
+    observations: Sequence[SequenceObservation],
+    configs: Sequence[KalmanConfig],
+) -> None:
+    _require_observations(observations)
+    if len(configs) != len(observations):
+        raise ValueError("количество конфигураций должно совпадать с длиной последовательности")
+
+
+def _smooth(
+    forward: _ForwardPass,
+    configs: Sequence[KalmanConfig],
+) -> tuple[tuple[float, ...], tuple[float, ...]]:
+    smoothed_mean = list(forward.filtered_mean)
+    smoothed_variance = list(forward.filtered_variance)
+    for position in range(len(forward.filtered_mean) - 2, -1, -1):
+        next_prediction_variance = forward.predicted_variance[position + 1]
+        phi = configs[position + 1].persistence
+        smoother_gain = forward.filtered_variance[position] * phi / next_prediction_variance
+        smoothed_mean[position] = forward.filtered_mean[position] + smoother_gain * (
+            smoothed_mean[position + 1] - forward.predicted_mean[position + 1]
+        )
+        smoothed_variance[position] = forward.filtered_variance[position] + (
+            smoother_gain
+            * smoother_gain
+            * (smoothed_variance[position + 1] - next_prediction_variance)
+        )
+    return (
+        tuple(smoothed_mean),
+        tuple(max(0.0, value) for value in smoothed_variance),
+    )
+
+
+def _build_result(
+    forward: _ForwardPass,
+    configs: Sequence[KalmanConfig],
+    *,
+    store_steps: bool,
+) -> KalmanResult:
+    smoothed_mean, smoothed_variance = _smooth(forward, configs)
+    change_points = tuple(
+        position
+        for position, value in enumerate(forward.standardized_innovations)
+        if value is not None and abs(value) >= configs[position].change_threshold
+    )
+    return KalmanResult(
+        config=configs[0],
+        filtered_mean=forward.filtered_mean,
+        filtered_variance=forward.filtered_variance,
+        predicted_mean=forward.predicted_mean,
+        predicted_variance=forward.predicted_variance,
+        smoothed_mean=smoothed_mean,
+        smoothed_variance=smoothed_variance,
+        innovations=forward.innovations,
+        innovation_variances=forward.innovation_variances,
+        standardized_innovations=forward.standardized_innovations,
+        change_points=change_points,
+        step_configs=tuple(configs) if store_steps else (),
+    )
+
+
 def kalman_log_likelihood(
     observations: Sequence[SequenceObservation],
     config: KalmanConfig | None = None,
@@ -208,7 +273,18 @@ def kalman_log_likelihood(
 
     _require_observations(observations)
     resolved = config or KalmanConfig()
-    return _forward_pass(observations, resolved).log_likelihood
+    configs = (resolved,) * len(observations)
+    return _forward_pass(observations, configs).log_likelihood
+
+
+def kalman_log_likelihood_scheduled(
+    observations: Sequence[SequenceObservation],
+    configs: Sequence[KalmanConfig],
+) -> float:
+    """Marginal log-likelihood for a per-position configuration schedule."""
+
+    _validate_configs(observations, configs)
+    return _forward_pass(observations, tuple(configs)).log_likelihood
 
 
 def run_kalman_filter(
@@ -219,37 +295,18 @@ def run_kalman_filter(
 
     _require_observations(observations)
     resolved = config or KalmanConfig()
-    forward = _forward_pass(observations, resolved)
+    configs = (resolved,) * len(observations)
+    forward = _forward_pass(observations, configs)
+    return _build_result(forward, configs, store_steps=False)
 
-    smoothed_mean = list(forward.filtered_mean)
-    smoothed_variance = list(forward.filtered_variance)
-    phi = resolved.persistence
-    for position in range(len(observations) - 2, -1, -1):
-        next_prediction_variance = forward.predicted_variance[position + 1]
-        smoother_gain = forward.filtered_variance[position] * phi / next_prediction_variance
-        smoothed_mean[position] = forward.filtered_mean[position] + smoother_gain * (
-            smoothed_mean[position + 1] - forward.predicted_mean[position + 1]
-        )
-        smoothed_variance[position] = forward.filtered_variance[position] + (
-            smoother_gain
-            * smoother_gain
-            * (smoothed_variance[position + 1] - next_prediction_variance)
-        )
 
-    change_points = detect_innovation_changes(
-        forward.standardized_innovations,
-        resolved.change_threshold,
-    )
-    return KalmanResult(
-        config=resolved,
-        filtered_mean=forward.filtered_mean,
-        filtered_variance=forward.filtered_variance,
-        predicted_mean=forward.predicted_mean,
-        predicted_variance=forward.predicted_variance,
-        smoothed_mean=tuple(smoothed_mean),
-        smoothed_variance=tuple(max(0.0, value) for value in smoothed_variance),
-        innovations=forward.innovations,
-        innovation_variances=forward.innovation_variances,
-        standardized_innovations=forward.standardized_innovations,
-        change_points=change_points,
-    )
+def run_kalman_filter_scheduled(
+    observations: Sequence[SequenceObservation],
+    configs: Sequence[KalmanConfig],
+) -> KalmanResult:
+    """Run filter and RTS smoother with a per-position configuration schedule."""
+
+    _validate_configs(observations, configs)
+    resolved_configs = tuple(configs)
+    forward = _forward_pass(observations, resolved_configs)
+    return _build_result(forward, resolved_configs, store_steps=True)
