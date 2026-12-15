@@ -12,6 +12,7 @@ from pydantic import ValidationError
 
 from wonderful_cure.application.pipeline import AnalyzeDocument
 from wonderful_cure.config import AppConfig, load_config, with_model_overrides
+from wonderful_cure.domain.calibration import apply_calibration
 from wonderful_cure.domain.interpretation import interpret_empirically, interpret_sentences
 from wonderful_cure.domain.metrics import (
     BurstinessMetric,
@@ -21,6 +22,7 @@ from wonderful_cure.domain.metrics import (
     RankMetric,
 )
 from wonderful_cure.errors import AnalysisError, ConfigurationError
+from wonderful_cure.infrastructure.calibration_io import load_calibration_artifact
 from wonderful_cure.infrastructure.hf_scorer import HfTokenScorer
 from wonderful_cure.infrastructure.interpretation_plot import write_interpretation_png
 from wonderful_cure.infrastructure.marking import (
@@ -160,6 +162,13 @@ def analyze(
         Path | None,
         typer.Option("--png-out", help="Куда записать PNG с визуализацией."),
     ] = None,
+    calibration: Annotated[
+        Path | None,
+        typer.Option(
+            "--calibration",
+            help="JSON-артефакт калибровки для документной вероятности.",
+        ),
+    ] = None,
     quiet: Annotated[
         bool,
         typer.Option("--quiet", "-q", help="Не печатать сводку в консоль."),
@@ -178,6 +187,10 @@ def analyze(
 
     if marked_out is not None:
         validate_marked_output(path, marked_out, path.suffix.lower().lstrip("."))
+
+    calibration_artifact = (
+        load_calibration_artifact(calibration) if calibration is not None else None
+    )
 
     config = _build_config(
         config_path,
@@ -214,11 +227,17 @@ def analyze(
         result.scored,
         min_tokens=config.analysis.min_marked_tokens,
     )
+    calibration_result = (
+        apply_calibration(interpretation.score, calibration_artifact)
+        if calibration_artifact is not None
+        else None
+    )
     report = replace(
         report,
-        schema_version=3,
+        schema_version=4,
         interpretation=interpretation,
         sentence_interpretations=sentence_interpretations,
+        calibration=calibration_result,
     )
 
     if marked_out is not None:

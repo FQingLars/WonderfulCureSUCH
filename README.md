@@ -8,8 +8,9 @@
 тексту, используя локальную языковую модель Hugging Face.
 
 Анализатор выдаёт сырые метрики, статистику по предложениям, предупреждения и
-эмпирическую оценку AI-похожести. Бинарного вердикта «ИИ/человек» нет: для
-вероятностного вывода нужна отдельная калибровка на размеченных данных.
+эмпирическую оценку AI-похожести. Бинарного вердикта «ИИ/человек» нет;
+калиброванная вероятность для распределения Ru-hard доступна опционально через
+`--calibration` и не является универсальным доказательством авторства.
 
 ## Возможности
 
@@ -140,6 +141,7 @@ uv run wonderful-cure analyze PATH [OPTIONS]
 | `--min-marked-tokens INT` | минимум токенов для оценки предложения при разметке, по умолчанию `8` |
 | `-o, --json-out PATH` | записать JSON-отчёт |
 | `--png-out PATH` | записать PNG-визуализацию |
+| `--calibration PATH` | применить JSON-артефакт калибровки к документному индексу |
 | `--marked-out PATH` | сохранить `DOCX`/`PDF` с подсветкой предложений |
 | `-q, --quiet` | не печатать сводку в консоль |
 | `-v, --verbose` | подробный лог |
@@ -246,7 +248,35 @@ uv run wonderful-cure download-model sshleifer/tiny-gpt2
 
 Это **не калиброванная вероятность, не процент авторства и не доказательство
 использования ИИ**. Шкала нужна для наглядной интерпретации метрик; для
-вероятностного вердикта требуется обучение на размеченных данных.
+вероятностного вывода требуется обучение на размеченных данных.
+
+## Калиброванная вероятность
+
+Флаг `--calibration PATH` применяет к документному индексу JSON-артефакт,
+обученный на `Ru-hard-detection-dataset`. В репозитории лежат два артефакта:
+
+- `calibration/artifacts/ru-hard-human-vs-ai.json` — цель «человек против
+  сгенерированного ИИ-текста»;
+- `calibration/artifacts/ru-hard-human-vs-any-ai.json` — цель «человек против
+  любого ИИ-участия», включая перефразированные `ai+rew`.
+
+```bash
+uv run wonderful-cure analyze path/to/work.pdf \
+  --model Qwen/Qwen2.5-0.5B \
+  --calibration calibration/artifacts/ru-hard-human-vs-any-ai.json \
+  --json-out reports/work.json \
+  --png-out reports/work.png
+```
+
+В консоль и JSON добавляется калиброванная вероятность с версией метода,
+целью, датасетом и дисклеймером. Она отображается и на PNG рядом со шкалой
+эмпирического индекса. Без флага `--calibration` отчёт остаётся эмпирическим
+(`"calibration": null`), а артефакт не применяется автоматически.
+
+Вероятность относится к распределению Ru-hard (русскоязычные научные тексты и
+та же модель) и не является универсальной вероятностью авторства. Для
+перефразированных текстов используйте только артефакт `human-vs-any-ai` и
+учитывайте его ограничения из [`calibration/README.md`](calibration/README.md).
 
 ## Нативная разметка предложений
 
@@ -291,7 +321,7 @@ uv run wonderful-cure analyze path/to/work.pdf \
 
 ## JSON-отчёт
 
-Текущая схема — `schema_version = 3`. Основные ключи:
+Текущая схема — `schema_version = 4`. Основные ключи:
 
 - `document` — файл, формат, число символов и предложений;
 - `model` — модель, устройство, окно, stride;
@@ -300,6 +330,8 @@ uv run wonderful-cure analyze path/to/work.pdf \
 - `sentence_interpretations` — оценка каждого предложения, его нечёткие уровни и
   компоненты; для коротких предложений `status = "insufficient_tokens"` и
   `score = null`;
+- `calibration` — результат применения `--calibration`: вероятность, метод,
+  цель, датасет и дисклеймер; `null`, если флаг не передан;
 - `warnings` — предупреждения чтения, скоринга и разметки;
 - `empirical_interpretation` — индекс, уровни, компоненты и дисклеймер.
 
@@ -307,7 +339,7 @@ uv run wonderful-cure analyze path/to/work.pdf \
 
 ```json
 {
-  "schema_version": 3,
+  "schema_version": 4,
   "empirical_interpretation": {
     "method_version": "empirical-ai-likeness-v1",
     "score": 0.58,
@@ -315,6 +347,15 @@ uv run wonderful-cure analyze path/to/work.pdf \
       "key": "medium",
       "label": "средневероятно"
     }
+  },
+  "calibration": {
+    "probability": 0.72,
+    "method_version": "ru-hard-human-vs-ai-platt-v2",
+    "selected_method": "platt",
+    "target": "human_vs_ai",
+    "target_label": "человек против сгенерированного ИИ-текста",
+    "dataset": "CoffeBank/Ru-hard-detection-dataset",
+    "disclaimer": "Калибровка обучена на подвыборке Ru-hard-detection-dataset..."
   },
   "sentence_interpretations": [
     {
@@ -400,46 +441,56 @@ uv run python calibration/kalman_adaptive_experiment.py --seed 0 \
 
 ### Калибровка на Ru-hard
 
-Офлайн-калибровка эмпирического индекса на выборке
-[`Ru-hard-detection-dataset`](https://github.com/CoffeBank/Ru-hard-detection-dataset)
-(жанр `scientific_texts`, групповое разбиение по исходным текстам, Platt и
-isotonic, метрики ROC-AUC/Brier/ECE с групповым bootstrap). Датасет в
-репозиторий не коммитится; результат сохраняется в JSON-артефакт
-`calibration/artifacts/ru-hard-calibration-v1.json`.
+Калибровка эмпирического индекса на выборке
+[`Ru-hard-detection-dataset`](https://github.com/CoffeBank/Ru-hard-detection-dataset):
+120 групп `scientific_texts` для групповой 5-fold CV, внешняя проверка на 60
+группах `news` и 60 группах `essay`. Обучаются два артефакта: `human_vs_ai`
+(человек против сгенерированного ИИ-текста) и `human_vs_any_ai` (человек против
+любого ИИ-участия, включая перефраз `ai+rew`). Датасет в репозиторий не
+коммитится.
 
 ```bash
 uv run python -m calibration.extract_features \
-  --root datasets/ru-hard-detection \
-  --genre scientific_texts \
-  --limit-groups 120 \
-  --seed 0 \
-  --output reports/ru-hard-features.jsonl \
-  --model Qwen/Qwen2.5-0.5B \
-  --local-files-only
+  --root datasets/ru-hard-detection --genre scientific_texts \
+  --limit-groups 120 --seed 0 \
+  --output reports/ru-hard-features-120.jsonl \
+  --model Qwen/Qwen2.5-0.5B --local-files-only
+
+uv run python -m calibration.extract_features \
+  --root datasets/ru-hard-detection --genre news \
+  --limit-groups 60 --seed 0 \
+  --output reports/ru-hard-features-news-60.jsonl \
+  --model Qwen/Qwen2.5-0.5B --local-files-only
+
+uv run python -m calibration.extract_features \
+  --root datasets/ru-hard-detection --genre essay \
+  --limit-groups 60 --seed 0 \
+  --output reports/ru-hard-features-essay-60.jsonl \
+  --model Qwen/Qwen2.5-0.5B --local-files-only
 
 uv run python -m calibration.fit_calibration \
-  --features reports/ru-hard-features.jsonl \
-  --output calibration/artifacts/ru-hard-calibration-v1.json \
-  --seed 0 \
-  --bootstrap 200
+  --features reports/ru-hard-features-120.jsonl \
+  --external-features reports/ru-hard-features-news-60.jsonl \
+  --external-features reports/ru-hard-features-essay-60.jsonl \
+  --output-dir calibration/artifacts \
+  --seed 0 --folds 5 --bootstrap 200
 ```
 
-На выборке из 120 групп (360 документов, `scientific_texts`) выбран isotonic
-по validation Brier; на отложенном test (48 документов) ROC-AUC `0.939`, Brier
-`0.105`, ECE `0.049`. На перефразированных `ai+rew` качество заметно ниже
-(AUC `0.684`), поэтому порог 0.5 к ним без отдельной калибровки не применять.
-
-Подробности, таблицы, ограничения и дисклеймер — в
-[`calibration/README.md`](calibration/README.md). Калиброванный артефакт пока не
-подключён к `analyze`: основной отчёт остаётся эмпирическим.
+На out-of-fold научных текстах выбран Platt для обеих целей: `human_vs_ai` —
+ROC-AUC `0.950`, Brier `0.089`, ECE `0.040`; `human_vs_any_ai` — ROC-AUC
+`0.807`, Brier `0.169`, ECE `0.077`, причём по перефразированным `ai+rew` AUC
+всего `0.665`. На внешних жанрах прямой ИИ-текст ещё разделяется (AUC `0.81`
+news, `0.91` essay), но калибровка хуже, а перефраз почти не отличается от
+человека (`news` AUC `0.54`, `essay` `0.61`). Подробные таблицы, ограничения и
+дисклеймер — в [`calibration/README.md`](calibration/README.md).
 
 ## Структура проекта
 
 ```text
 src/wonderful_cure/
-├── domain/          # модели данных, метрики, эмпирическая интерпретация, sequence
+├── domain/          # модели, метрики, интерпретация, калибровка, sequence
 ├── application/     # порты и сценарий анализа
-├── infrastructure/  # читатели, HF-скоринг, отчёты, PNG, разметка DOCX/PDF
+├── infrastructure/  # читатели, HF-скоринг, отчёты, PNG, разметка, загрузка калибровки
 ├── config.py        # TOML-конфигурация на Pydantic
 └── cli.py           # CLI и сборка зависимостей
 tests/               # быстрые тесты и slow-интеграция
@@ -455,6 +506,7 @@ reports/             # результаты анализа, не коммитя�
 DocumentReader → нормализация → сегментация → Document
 → HfTokenScorer → ScoredDocument → метрики → AnalysisReport
 → эмпирическая интерпретация → интерпретация предложений
+→ опциональная калибровка (--calibration)
 → консоль / JSON / PNG / размеченный DOCX или PDF
 ```
 
@@ -463,6 +515,10 @@ DocumentReader → нормализация → сегментация → Docum
 - Скоринг на CPU может быть медленным на длинных документах.
 - Сканы PDF без текстового слоя требуют OCR, которого пока нет.
 - Эмпирическая шкала не является калиброванной вероятностью.
+- Калиброванная вероятность (`--calibration`) относится к распределению Ru-hard
+  (русскоязычные научные тексты и та же модель); на других жанрах и вне корпуса
+  она может быть сильно смещена. Перефразированные тексты (`ai+rew`) остаются
+  слабым местом даже у артефакта `human-vs-any-ai`.
 - Документ оценивается целиком; доля отдельных AI-фрагментов не вычисляется.
 - Подсветка предложений — шумная эвристика; библиография, URL, даты и формулы
   могут получать высокие оценки.

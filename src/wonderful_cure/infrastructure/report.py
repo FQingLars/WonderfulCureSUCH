@@ -7,6 +7,7 @@ from typing import Any
 
 from wonderful_cure.domain.models import (
     AnalysisReport,
+    CalibrationResult,
     EmpiricalInterpretation,
     FuzzyLevel,
     InterpretationComponent,
@@ -72,6 +73,18 @@ def _sentence_interpretation_to_dict(item: SentenceInterpretation) -> dict[str, 
     }
 
 
+def _calibration_to_dict(calibration: CalibrationResult) -> dict[str, Any]:
+    return {
+        "probability": calibration.probability,
+        "method_version": calibration.method_version,
+        "selected_method": calibration.selected_method,
+        "target": calibration.target,
+        "target_label": calibration.target_label,
+        "dataset": calibration.dataset_name,
+        "disclaimer": calibration.disclaimer,
+    }
+
+
 def report_to_dict(report: AnalysisReport) -> dict[str, Any]:
     result: dict[str, Any] = {
         "schema_version": report.schema_version,
@@ -111,6 +124,9 @@ def report_to_dict(report: AnalysisReport) -> dict[str, Any]:
     }
     if report.interpretation is not None:
         result["empirical_interpretation"] = _interpretation_to_dict(report.interpretation)
+    result["calibration"] = (
+        _calibration_to_dict(report.calibration) if report.calibration is not None else None
+    )
     return result
 
 
@@ -198,6 +214,25 @@ class ConsoleReportWriter:
                     ),
                     f"Нечёткие уровни: {memberships}",
                     "Важно: это эмпирическая эвристика, не доказательство авторства.",
+                )
+            )
+
+        if report.calibration is not None:
+            calibration = report.calibration
+            lines.extend(
+                (
+                    "",
+                    (
+                        f"Калиброванная вероятность ({calibration.target_label}): "
+                        f"{format_percent(calibration.probability)} "
+                        f"({calibration.probability:.3f}) "
+                        f"[{_bar(calibration.probability)}]"
+                    ),
+                    (
+                        f"Калибровка: {calibration.method_version}; "
+                        f"датасет: {calibration.dataset_name}"
+                    ),
+                    calibration.disclaimer,
                 )
             )
 

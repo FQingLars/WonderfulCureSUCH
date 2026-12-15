@@ -1,0 +1,1492 @@
+{
+  "schema_version": 2,
+  "method_version": "ru-hard-human-vs-any-ai-platt-v2",
+  "target": "human_vs_any_ai",
+  "disclaimer": "Калибровка обучена на подвыборке Ru-hard-detection-dataset и применима прежде всего к похожим русскоязычным научным текстам и той же модели. Вероятность отражает частоту ИИ-метки в обучающем распределении, а не доказательство авторства; на других жанрах, языках и моделях возможен сдвиг.",
+  "dataset": {
+    "name": "CoffeBank/Ru-hard-detection-dataset",
+    "license": "MIT",
+    "genres": [
+      "scientific_texts"
+    ],
+    "cleaning": "markdown markers removed symmetrically",
+    "target": "человек против любого ИИ-участия (генерация или перефраз)"
+  },
+  "model": {
+    "name": "Qwen/Qwen2.5-0.5B"
+  },
+  "protocol": {
+    "kind": "grouped_kfold_cv",
+    "folds": 5,
+    "seed": 0,
+    "group_unit": "genre + original id",
+    "selection_metric": "cv_brier",
+    "final_fit": "all groups of the training sample",
+    "groups": 120,
+    "records": 360,
+    "source_counts": {
+      "ai": 120,
+      "ai+rew": 120,
+      "human": 120
+    }
+  },
+  "calibration": {
+    "selected_method": "platt",
+    "selection_metric": "cv_brier",
+    "platt": {
+      "coefficient": 15.040665596307809,
+      "intercept": -11.126171854414238,
+      "formula": "sigmoid(coefficient * empirical_score + intercept)"
+    },
+    "isotonic": {
+      "x": [
+        0.38161122775789025,
+        0.586352194713082,
+        0.5865412108814907,
+        0.6722099873929555,
+        0.6754667008345749,
+        0.7152949865627495,
+        0.7182644326959549,
+        0.7638415662053223,
+        0.7648710352314833,
+        0.777130129495561,
+        0.7784267056763721,
+        0.7972514076707907,
+        0.7975423956399926,
+        0.7983062423373348,
+        0.7989705872147882,
+        0.8239931931517843,
+        0.8247618298288611,
+        0.8577371884184359,
+        0.858128273311598,
+        0.8730285072476249,
+        0.8736918980893876,
+        0.9759695547508687
+      ],
+      "y": [
+        0.0,
+        0.0,
+        0.25,
+        0.25,
+        0.42105263157894735,
+        0.42105263157894735,
+        0.453125,
+        0.453125,
+        0.52,
+        0.52,
+        0.6363636363636364,
+        0.6363636363636364,
+        0.6666666666666666,
+        0.6666666666666666,
+        0.7037037037037037,
+        0.7037037037037037,
+        0.8108108108108109,
+        0.8108108108108109,
+        0.8571428571428571,
+        0.8571428571428571,
+        1.0,
+        1.0
+      ],
+      "prediction": "linear interpolation with clipping outside [min(x), max(x)]"
+    }
+  },
+  "metrics": {
+    "cv_candidates": {
+      "platt": {
+        "metrics": {
+          "n": 360,
+          "positives": 240,
+          "base_rate": 0.6666666666666666,
+          "roc_auc_raw_score": 0.8072916666666667,
+          "roc_auc_calibrated": 0.8068749999999999,
+          "brier": 0.16881329072276197,
+          "log_loss": 0.4953475213114476,
+          "brier_raw_score_as_probability": 0.20496494544708596,
+          "ece": 0.07714592426464911,
+          "mean_probability": 0.6666338672136988,
+          "reliability_bins": [
+            {
+              "lower": 0.0,
+              "upper": 0.1,
+              "count": 8,
+              "mean_probability": 0.06849108280511572,
+              "positive_rate": 0.25
+            },
+            {
+              "lower": 0.1,
+              "upper": 0.2,
+              "count": 10,
+              "mean_probability": 0.16167507306039633,
+              "positive_rate": 0.2
+            },
+            {
+              "lower": 0.2,
+              "upper": 0.3,
+              "count": 14,
+              "mean_probability": 0.25981987411739765,
+              "positive_rate": 0.35714285714285715
+            },
+            {
+              "lower": 0.3,
+              "upper": 0.4,
+              "count": 28,
+              "mean_probability": 0.3448985820966341,
+              "positive_rate": 0.42857142857142855
+            },
+            {
+              "lower": 0.4,
+              "upper": 0.5,
+              "count": 26,
+              "mean_probability": 0.4530387172892831,
+              "positive_rate": 0.5769230769230769
+            },
+            {
+              "lower": 0.5,
+              "upper": 0.6,
+              "count": 43,
+              "mean_probability": 0.5493000525433319,
+              "positive_rate": 0.3488372093023256
+            },
+            {
+              "lower": 0.6,
+              "upper": 0.7,
+              "count": 54,
+              "mean_probability": 0.6507077708493175,
+              "positive_rate": 0.5740740740740741
+            },
+            {
+              "lower": 0.7,
+              "upper": 0.8,
+              "count": 43,
+              "mean_probability": 0.7517566501654815,
+              "positive_rate": 0.7674418604651163
+            },
+            {
+              "lower": 0.8,
+              "upper": 0.9,
+              "count": 54,
+              "mean_probability": 0.8541155663125222,
+              "positive_rate": 0.8333333333333334
+            },
+            {
+              "lower": 0.9,
+              "upper": 1.0,
+              "count": 80,
+              "mean_probability": 0.9442996149349707,
+              "positive_rate": 1.0
+            }
+          ],
+          "bootstrap": {
+            "iterations": 200,
+            "seed": 0,
+            "roc_auc_ci95": [
+              0.7864444444444445,
+              0.8322239583333333
+            ],
+            "brier_ci95": [
+              0.15849067973284303,
+              0.1778360925498367
+            ],
+            "ece_ci95": [
+              0.06006667757934646,
+              0.11403323827593505
+            ]
+          }
+        },
+        "breakdown": {
+          "ai_vs_human": {
+            "n": 240,
+            "positives": 120,
+            "base_rate": 0.5,
+            "roc_auc_raw_score": 0.9499305555555555,
+            "roc_auc_calibrated": 0.9486805555555555,
+            "brier": 0.16138736383242622,
+            "log_loss": 0.46775773995503156,
+            "brier_raw_score_as_probability": 0.28070242011139296,
+            "ece": 0.22480920878592717,
+            "mean_probability": 0.6894630155647822,
+            "reliability_bins": [
+              {
+                "lower": 0.0,
+                "upper": 0.1,
+                "count": 6,
+                "mean_probability": 0.05996386848912678,
+                "positive_rate": 0.0
+              },
+              {
+                "lower": 0.1,
+                "upper": 0.2,
+                "count": 8,
+                "mean_probability": 0.15639525691163014,
+                "positive_rate": 0.0
+              },
+              {
+                "lower": 0.2,
+                "upper": 0.3,
+                "count": 9,
+                "mean_probability": 0.25492347276668575,
+                "positive_rate": 0.0
+              },
+              {
+                "lower": 0.3,
+                "upper": 0.4,
+                "count": 16,
+                "mean_probability": 0.3450874780077216,
+                "positive_rate": 0.0
+              },
+              {
+                "lower": 0.4,
+                "upper": 0.5,
+                "count": 14,
+                "mean_probability": 0.4452756374746186,
+                "positive_rate": 0.21428571428571427
+              },
+              {
+                "lower": 0.5,
+                "upper": 0.6,
+                "count": 30,
+                "mean_probability": 0.547869541925307,
+                "positive_rate": 0.06666666666666667
+              },
+              {
+                "lower": 0.6,
+                "upper": 0.7,
+                "count": 30,
+                "mean_probability": 0.655766156283414,
+                "positive_rate": 0.23333333333333334
+              },
+              {
+                "lower": 0.7,
+                "upper": 0.8,
+                "count": 18,
+                "mean_probability": 0.7473927727551387,
+                "positive_rate": 0.4444444444444444
+              },
+              {
+                "lower": 0.8,
+                "upper": 0.9,
+                "count": 32,
+                "mean_probability": 0.8590628428854633,
+                "positive_rate": 0.71875
+              },
+              {
+                "lower": 0.9,
+                "upper": 1.0,
+                "count": 77,
+                "mean_probability": 0.9449150235514625,
+                "positive_rate": 1.0
+              }
+            ]
+          },
+          "ai+rew_vs_human": {
+            "n": 240,
+            "positives": 120,
+            "base_rate": 0.5,
+            "roc_auc_raw_score": 0.6646527777777778,
+            "roc_auc_calibrated": 0.6650694444444444,
+            "brier": 0.23915571501034846,
+            "log_loss": 0.6735207588784274,
+            "brier_raw_score_as_probability": 0.3000106558714247,
+            "ece": 0.12097692637386197,
+            "mean_probability": 0.5598806609266068,
+            "reliability_bins": [
+              {
+                "lower": 0.0,
+                "upper": 0.1,
+                "count": 8,
+                "mean_probability": 0.06849108280511572,
+                "positive_rate": 0.25
+              },
+              {
+                "lower": 0.1,
+                "upper": 0.2,
+                "count": 10,
+                "mean_probability": 0.16167507306039633,
+                "positive_rate": 0.2
+              },
+              {
+                "lower": 0.2,
+                "upper": 0.3,
+                "count": 14,
+                "mean_probability": 0.25981987411739765,
+                "positive_rate": 0.35714285714285715
+              },
+              {
+                "lower": 0.3,
+                "upper": 0.4,
+                "count": 28,
+                "mean_probability": 0.3448985820966341,
+                "positive_rate": 0.42857142857142855
+              },
+              {
+                "lower": 0.4,
+                "upper": 0.5,
+                "count": 23,
+                "mean_probability": 0.45320077546087506,
+                "positive_rate": 0.5217391304347826
+              },
+              {
+                "lower": 0.5,
+                "upper": 0.6,
+                "count": 41,
+                "mean_probability": 0.5499347918399293,
+                "positive_rate": 0.3170731707317073
+              },
+              {
+                "lower": 0.6,
+                "upper": 0.7,
+                "count": 47,
+                "mean_probability": 0.6494461386123509,
+                "positive_rate": 0.5106382978723404
+              },
+              {
+                "lower": 0.7,
+                "upper": 0.8,
+                "count": 35,
+                "mean_probability": 0.7521866016905462,
+                "positive_rate": 0.7142857142857143
+              },
+              {
+                "lower": 0.8,
+                "upper": 0.9,
+                "count": 31,
+                "mean_probability": 0.8485511108603078,
+                "positive_rate": 0.7096774193548387
+              },
+              {
+                "lower": 0.9,
+                "upper": 1.0,
+                "count": 3,
+                "mean_probability": 0.9285041271116802,
+                "positive_rate": 1.0
+              }
+            ]
+          }
+        }
+      },
+      "isotonic": {
+        "metrics": {
+          "n": 360,
+          "positives": 240,
+          "base_rate": 0.6666666666666666,
+          "roc_auc_raw_score": 0.8072916666666667,
+          "roc_auc_calibrated": 0.7863715277777777,
+          "brier": 0.17118931465028642,
+          "log_loss": 0.5840645708620528,
+          "brier_raw_score_as_probability": 0.20496494544708596,
+          "ece": 0.03442823671986075,
+          "mean_probability": 0.6653098508502565,
+          "reliability_bins": [
+            {
+              "lower": 0.0,
+              "upper": 0.1,
+              "count": 6,
+              "mean_probability": 0.0004567816287680332,
+              "positive_rate": 0.16666666666666666
+            },
+            {
+              "lower": 0.2,
+              "upper": 0.3,
+              "count": 16,
+              "mean_probability": 0.2274354748212489,
+              "positive_rate": 0.3125
+            },
+            {
+              "lower": 0.3,
+              "upper": 0.4,
+              "count": 21,
+              "mean_probability": 0.36271518618570897,
+              "positive_rate": 0.47619047619047616
+            },
+            {
+              "lower": 0.4,
+              "upper": 0.5,
+              "count": 73,
+              "mean_probability": 0.4440842340958263,
+              "positive_rate": 0.4520547945205479
+            },
+            {
+              "lower": 0.5,
+              "upper": 0.6,
+              "count": 46,
+              "mean_probability": 0.532015474463523,
+              "positive_rate": 0.5
+            },
+            {
+              "lower": 0.6,
+              "upper": 0.7,
+              "count": 38,
+              "mean_probability": 0.6547845857279854,
+              "positive_rate": 0.6842105263157895
+            },
+            {
+              "lower": 0.7,
+              "upper": 0.8,
+              "count": 25,
+              "mean_probability": 0.7424657381622084,
+              "positive_rate": 0.72
+            },
+            {
+              "lower": 0.8,
+              "upper": 0.9,
+              "count": 38,
+              "mean_probability": 0.8229868886118809,
+              "positive_rate": 0.7631578947368421
+            },
+            {
+              "lower": 0.9,
+              "upper": 1.0,
+              "count": 97,
+              "mean_probability": 0.996340192948375,
+              "positive_rate": 0.979381443298969
+            }
+          ],
+          "bootstrap": {
+            "iterations": 200,
+            "seed": 0,
+            "roc_auc_ci95": [
+              0.7864444444444445,
+              0.8322239583333333
+            ],
+            "brier_ci95": [
+              0.16014841010980418,
+              0.1807506745295354
+            ],
+            "ece_ci95": [
+              0.03172111287468264,
+              0.07639184542004676
+            ]
+          }
+        },
+        "breakdown": {
+          "ai_vs_human": {
+            "n": 240,
+            "positives": 120,
+            "base_rate": 0.5,
+            "roc_auc_raw_score": 0.9499305555555555,
+            "roc_auc_calibrated": 0.9381597222222222,
+            "brier": 0.15483672921187489,
+            "log_loss": 0.570487572496602,
+            "brier_raw_score_as_probability": 0.28070242011139296,
+            "ece": 0.19974647087787617,
+            "mean_probability": 0.6997464708778762,
+            "reliability_bins": [
+              {
+                "lower": 0.0,
+                "upper": 0.1,
+                "count": 5,
+                "mean_probability": 0.0,
+                "positive_rate": 0.0
+              },
+              {
+                "lower": 0.2,
+                "upper": 0.3,
+                "count": 11,
+                "mean_probability": 0.23337466497885312,
+                "positive_rate": 0.0
+              },
+              {
+                "lower": 0.3,
+                "upper": 0.4,
+                "count": 11,
+                "mean_probability": 0.3587521488522601,
+                "positive_rate": 0.0
+              },
+              {
+                "lower": 0.4,
+                "upper": 0.5,
+                "count": 44,
+                "mean_probability": 0.44474323692589945,
+                "positive_rate": 0.09090909090909091
+              },
+              {
+                "lower": 0.5,
+                "upper": 0.6,
+                "count": 29,
+                "mean_probability": 0.527128072044238,
+                "positive_rate": 0.20689655172413793
+              },
+              {
+                "lower": 0.6,
+                "upper": 0.7,
+                "count": 18,
+                "mean_probability": 0.659909188034188,
+                "positive_rate": 0.3333333333333333
+              },
+              {
+                "lower": 0.7,
+                "upper": 0.8,
+                "count": 13,
+                "mean_probability": 0.7383449883449883,
+                "positive_rate": 0.46153846153846156
+              },
+              {
+                "lower": 0.8,
+                "upper": 0.9,
+                "count": 21,
+                "mean_probability": 0.8229877428188669,
+                "positive_rate": 0.5714285714285714
+              },
+              {
+                "lower": 0.9,
+                "upper": 1.0,
+                "count": 88,
+                "mean_probability": 0.9978494171844219,
+                "positive_rate": 0.9772727272727273
+              }
+            ]
+          },
+          "ai+rew_vs_human": {
+            "n": 240,
+            "positives": 120,
+            "base_rate": 0.5,
+            "roc_auc_raw_score": 0.6646527777777778,
+            "roc_auc_calibrated": 0.6345833333333333,
+            "brier": 0.24026915113359973,
+            "log_loss": 0.8192871512837333,
+            "brier_raw_score_as_probability": 0.3000106558714247,
+            "ece": 0.08236723905992499,
+            "mean_probability": 0.5428566323666957,
+            "reliability_bins": [
+              {
+                "lower": 0.0,
+                "upper": 0.1,
+                "count": 6,
+                "mean_probability": 0.0004567816287680332,
+                "positive_rate": 0.16666666666666666
+              },
+              {
+                "lower": 0.2,
+                "upper": 0.3,
+                "count": 16,
+                "mean_probability": 0.2274354748212489,
+                "positive_rate": 0.3125
+              },
+              {
+                "lower": 0.3,
+                "upper": 0.4,
+                "count": 21,
+                "mean_probability": 0.36271518618570897,
+                "positive_rate": 0.47619047619047616
+              },
+              {
+                "lower": 0.4,
+                "upper": 0.5,
+                "count": 69,
+                "mean_probability": 0.4443485785942524,
+                "positive_rate": 0.42028985507246375
+              },
+              {
+                "lower": 0.5,
+                "upper": 0.6,
+                "count": 40,
+                "mean_probability": 0.5290695565757818,
+                "positive_rate": 0.425
+              },
+              {
+                "lower": 0.6,
+                "upper": 0.7,
+                "count": 32,
+                "mean_probability": 0.6542494038853158,
+                "positive_rate": 0.625
+              },
+              {
+                "lower": 0.7,
+                "upper": 0.8,
+                "count": 19,
+                "mean_probability": 0.7427446581347507,
+                "positive_rate": 0.631578947368421
+              },
+              {
+                "lower": 0.8,
+                "upper": 0.9,
+                "count": 26,
+                "mean_probability": 0.8235600016698181,
+                "positive_rate": 0.6538461538461539
+              },
+              {
+                "lower": 0.9,
+                "upper": 1.0,
+                "count": 11,
+                "mean_probability": 0.9766673557140134,
+                "positive_rate": 0.8181818181818182
+              }
+            ]
+          }
+        }
+      }
+    },
+    "cv_selected": {
+      "method": "platt",
+      "metrics": {
+        "n": 360,
+        "positives": 240,
+        "base_rate": 0.6666666666666666,
+        "roc_auc_raw_score": 0.8072916666666667,
+        "roc_auc_calibrated": 0.8068749999999999,
+        "brier": 0.16881329072276197,
+        "log_loss": 0.4953475213114476,
+        "brier_raw_score_as_probability": 0.20496494544708596,
+        "ece": 0.07714592426464911,
+        "mean_probability": 0.6666338672136988,
+        "reliability_bins": [
+          {
+            "lower": 0.0,
+            "upper": 0.1,
+            "count": 8,
+            "mean_probability": 0.06849108280511572,
+            "positive_rate": 0.25
+          },
+          {
+            "lower": 0.1,
+            "upper": 0.2,
+            "count": 10,
+            "mean_probability": 0.16167507306039633,
+            "positive_rate": 0.2
+          },
+          {
+            "lower": 0.2,
+            "upper": 0.3,
+            "count": 14,
+            "mean_probability": 0.25981987411739765,
+            "positive_rate": 0.35714285714285715
+          },
+          {
+            "lower": 0.3,
+            "upper": 0.4,
+            "count": 28,
+            "mean_probability": 0.3448985820966341,
+            "positive_rate": 0.42857142857142855
+          },
+          {
+            "lower": 0.4,
+            "upper": 0.5,
+            "count": 26,
+            "mean_probability": 0.4530387172892831,
+            "positive_rate": 0.5769230769230769
+          },
+          {
+            "lower": 0.5,
+            "upper": 0.6,
+            "count": 43,
+            "mean_probability": 0.5493000525433319,
+            "positive_rate": 0.3488372093023256
+          },
+          {
+            "lower": 0.6,
+            "upper": 0.7,
+            "count": 54,
+            "mean_probability": 0.6507077708493175,
+            "positive_rate": 0.5740740740740741
+          },
+          {
+            "lower": 0.7,
+            "upper": 0.8,
+            "count": 43,
+            "mean_probability": 0.7517566501654815,
+            "positive_rate": 0.7674418604651163
+          },
+          {
+            "lower": 0.8,
+            "upper": 0.9,
+            "count": 54,
+            "mean_probability": 0.8541155663125222,
+            "positive_rate": 0.8333333333333334
+          },
+          {
+            "lower": 0.9,
+            "upper": 1.0,
+            "count": 80,
+            "mean_probability": 0.9442996149349707,
+            "positive_rate": 1.0
+          }
+        ],
+        "bootstrap": {
+          "iterations": 200,
+          "seed": 0,
+          "roc_auc_ci95": [
+            0.7864444444444445,
+            0.8322239583333333
+          ],
+          "brier_ci95": [
+            0.15849067973284303,
+            0.1778360925498367
+          ],
+          "ece_ci95": [
+            0.06006667757934646,
+            0.11403323827593505
+          ]
+        }
+      },
+      "breakdown": {
+        "ai_vs_human": {
+          "n": 240,
+          "positives": 120,
+          "base_rate": 0.5,
+          "roc_auc_raw_score": 0.9499305555555555,
+          "roc_auc_calibrated": 0.9486805555555555,
+          "brier": 0.16138736383242622,
+          "log_loss": 0.46775773995503156,
+          "brier_raw_score_as_probability": 0.28070242011139296,
+          "ece": 0.22480920878592717,
+          "mean_probability": 0.6894630155647822,
+          "reliability_bins": [
+            {
+              "lower": 0.0,
+              "upper": 0.1,
+              "count": 6,
+              "mean_probability": 0.05996386848912678,
+              "positive_rate": 0.0
+            },
+            {
+              "lower": 0.1,
+              "upper": 0.2,
+              "count": 8,
+              "mean_probability": 0.15639525691163014,
+              "positive_rate": 0.0
+            },
+            {
+              "lower": 0.2,
+              "upper": 0.3,
+              "count": 9,
+              "mean_probability": 0.25492347276668575,
+              "positive_rate": 0.0
+            },
+            {
+              "lower": 0.3,
+              "upper": 0.4,
+              "count": 16,
+              "mean_probability": 0.3450874780077216,
+              "positive_rate": 0.0
+            },
+            {
+              "lower": 0.4,
+              "upper": 0.5,
+              "count": 14,
+              "mean_probability": 0.4452756374746186,
+              "positive_rate": 0.21428571428571427
+            },
+            {
+              "lower": 0.5,
+              "upper": 0.6,
+              "count": 30,
+              "mean_probability": 0.547869541925307,
+              "positive_rate": 0.06666666666666667
+            },
+            {
+              "lower": 0.6,
+              "upper": 0.7,
+              "count": 30,
+              "mean_probability": 0.655766156283414,
+              "positive_rate": 0.23333333333333334
+            },
+            {
+              "lower": 0.7,
+              "upper": 0.8,
+              "count": 18,
+              "mean_probability": 0.7473927727551387,
+              "positive_rate": 0.4444444444444444
+            },
+            {
+              "lower": 0.8,
+              "upper": 0.9,
+              "count": 32,
+              "mean_probability": 0.8590628428854633,
+              "positive_rate": 0.71875
+            },
+            {
+              "lower": 0.9,
+              "upper": 1.0,
+              "count": 77,
+              "mean_probability": 0.9449150235514625,
+              "positive_rate": 1.0
+            }
+          ]
+        },
+        "ai+rew_vs_human": {
+          "n": 240,
+          "positives": 120,
+          "base_rate": 0.5,
+          "roc_auc_raw_score": 0.6646527777777778,
+          "roc_auc_calibrated": 0.6650694444444444,
+          "brier": 0.23915571501034846,
+          "log_loss": 0.6735207588784274,
+          "brier_raw_score_as_probability": 0.3000106558714247,
+          "ece": 0.12097692637386197,
+          "mean_probability": 0.5598806609266068,
+          "reliability_bins": [
+            {
+              "lower": 0.0,
+              "upper": 0.1,
+              "count": 8,
+              "mean_probability": 0.06849108280511572,
+              "positive_rate": 0.25
+            },
+            {
+              "lower": 0.1,
+              "upper": 0.2,
+              "count": 10,
+              "mean_probability": 0.16167507306039633,
+              "positive_rate": 0.2
+            },
+            {
+              "lower": 0.2,
+              "upper": 0.3,
+              "count": 14,
+              "mean_probability": 0.25981987411739765,
+              "positive_rate": 0.35714285714285715
+            },
+            {
+              "lower": 0.3,
+              "upper": 0.4,
+              "count": 28,
+              "mean_probability": 0.3448985820966341,
+              "positive_rate": 0.42857142857142855
+            },
+            {
+              "lower": 0.4,
+              "upper": 0.5,
+              "count": 23,
+              "mean_probability": 0.45320077546087506,
+              "positive_rate": 0.5217391304347826
+            },
+            {
+              "lower": 0.5,
+              "upper": 0.6,
+              "count": 41,
+              "mean_probability": 0.5499347918399293,
+              "positive_rate": 0.3170731707317073
+            },
+            {
+              "lower": 0.6,
+              "upper": 0.7,
+              "count": 47,
+              "mean_probability": 0.6494461386123509,
+              "positive_rate": 0.5106382978723404
+            },
+            {
+              "lower": 0.7,
+              "upper": 0.8,
+              "count": 35,
+              "mean_probability": 0.7521866016905462,
+              "positive_rate": 0.7142857142857143
+            },
+            {
+              "lower": 0.8,
+              "upper": 0.9,
+              "count": 31,
+              "mean_probability": 0.8485511108603078,
+              "positive_rate": 0.7096774193548387
+            },
+            {
+              "lower": 0.9,
+              "upper": 1.0,
+              "count": 3,
+              "mean_probability": 0.9285041271116802,
+              "positive_rate": 1.0
+            }
+          ]
+        }
+      }
+    }
+  },
+  "external_validation": {
+    "essay": {
+      "ai_vs_human": {
+        "n": 120,
+        "positives": 60,
+        "base_rate": 0.5,
+        "roc_auc_raw_score": 0.9077777777777778,
+        "roc_auc_calibrated": 0.9077777777777778,
+        "brier": 0.12778277991774226,
+        "log_loss": 0.40671702668876136,
+        "brier_raw_score_as_probability": 0.25844490890389177,
+        "ece": 0.1336524146899172,
+        "mean_probability": 0.5491552998420216,
+        "reliability_bins": [
+          {
+            "lower": 0.0,
+            "upper": 0.1,
+            "count": 2,
+            "mean_probability": 0.057008574685158075,
+            "positive_rate": 0.0
+          },
+          {
+            "lower": 0.1,
+            "upper": 0.2,
+            "count": 12,
+            "mean_probability": 0.1591333159834054,
+            "positive_rate": 0.0
+          },
+          {
+            "lower": 0.2,
+            "upper": 0.3,
+            "count": 11,
+            "mean_probability": 0.2430171893365161,
+            "positive_rate": 0.18181818181818182
+          },
+          {
+            "lower": 0.3,
+            "upper": 0.4,
+            "count": 19,
+            "mean_probability": 0.34392632336787904,
+            "positive_rate": 0.2631578947368421
+          },
+          {
+            "lower": 0.4,
+            "upper": 0.5,
+            "count": 16,
+            "mean_probability": 0.453466371609527,
+            "positive_rate": 0.25
+          },
+          {
+            "lower": 0.5,
+            "upper": 0.6,
+            "count": 8,
+            "mean_probability": 0.5411209949838665,
+            "positive_rate": 0.25
+          },
+          {
+            "lower": 0.6,
+            "upper": 0.7,
+            "count": 8,
+            "mean_probability": 0.6440783498038011,
+            "positive_rate": 0.5
+          },
+          {
+            "lower": 0.7,
+            "upper": 0.8,
+            "count": 7,
+            "mean_probability": 0.7747871514743754,
+            "positive_rate": 0.8571428571428571
+          },
+          {
+            "lower": 0.8,
+            "upper": 0.9,
+            "count": 25,
+            "mean_probability": 0.8544650206640597,
+            "positive_rate": 1.0
+          },
+          {
+            "lower": 0.9,
+            "upper": 1.0,
+            "count": 12,
+            "mean_probability": 0.928753127683679,
+            "positive_rate": 1.0
+          }
+        ],
+        "bootstrap": {
+          "iterations": 200,
+          "seed": 0,
+          "roc_auc_ci95": [
+            0.8604305555555555,
+            0.9483472222222222
+          ],
+          "brier_ci95": [
+            0.10903429413568083,
+            0.14880735506399403
+          ],
+          "ece_ci95": [
+            0.10373494161684567,
+            0.18937218699013847
+          ]
+        }
+      },
+      "ai+rew_vs_human": {
+        "n": 120,
+        "positives": 60,
+        "base_rate": 0.5,
+        "roc_auc_raw_score": 0.6086111111111111,
+        "roc_auc_calibrated": 0.6086111111111111,
+        "brier": 0.2606520104780595,
+        "log_loss": 0.7238405914398477,
+        "brier_raw_score_as_probability": 0.2833173437075328,
+        "ece": 0.1391869357382509,
+        "mean_probability": 0.38378757639167843,
+        "reliability_bins": [
+          {
+            "lower": 0.0,
+            "upper": 0.1,
+            "count": 3,
+            "mean_probability": 0.06191355052357741,
+            "positive_rate": 0.3333333333333333
+          },
+          {
+            "lower": 0.1,
+            "upper": 0.2,
+            "count": 17,
+            "mean_probability": 0.16451864966619634,
+            "positive_rate": 0.29411764705882354
+          },
+          {
+            "lower": 0.2,
+            "upper": 0.3,
+            "count": 22,
+            "mean_probability": 0.24438774439769667,
+            "positive_rate": 0.5909090909090909
+          },
+          {
+            "lower": 0.3,
+            "upper": 0.4,
+            "count": 21,
+            "mean_probability": 0.3388021476615214,
+            "positive_rate": 0.3333333333333333
+          },
+          {
+            "lower": 0.4,
+            "upper": 0.5,
+            "count": 26,
+            "mean_probability": 0.44950393447737863,
+            "positive_rate": 0.5384615384615384
+          },
+          {
+            "lower": 0.5,
+            "upper": 0.6,
+            "count": 17,
+            "mean_probability": 0.533505139092498,
+            "positive_rate": 0.6470588235294118
+          },
+          {
+            "lower": 0.6,
+            "upper": 0.7,
+            "count": 8,
+            "mean_probability": 0.6579532033629762,
+            "positive_rate": 0.5
+          },
+          {
+            "lower": 0.7,
+            "upper": 0.8,
+            "count": 5,
+            "mean_probability": 0.7464965804880423,
+            "positive_rate": 0.8
+          },
+          {
+            "lower": 0.8,
+            "upper": 0.9,
+            "count": 1,
+            "mean_probability": 0.8277778031357348,
+            "positive_rate": 1.0
+          }
+        ],
+        "bootstrap": {
+          "iterations": 200,
+          "seed": 0,
+          "roc_auc_ci95": [
+            0.5657777777777778,
+            0.6587222222222223
+          ],
+          "brier_ci95": [
+            0.24414346201886467,
+            0.27606468190865435
+          ],
+          "ece_ci95": [
+            0.11693211383637782,
+            0.22341818512110237
+          ]
+        }
+      },
+      "any_ai_vs_human": {
+        "n": 180,
+        "positives": 120,
+        "base_rate": 0.6666666666666666,
+        "roc_auc_raw_score": 0.7581944444444444,
+        "roc_auc_calibrated": 0.7581944444444444,
+        "brier": 0.20855967758727634,
+        "log_loss": 0.596341484840141,
+        "brier_raw_score_as_probability": 0.2004478035538728,
+        "ece": 0.1615853743231545,
+        "mean_probability": 0.5050812923435121,
+        "reliability_bins": [
+          {
+            "lower": 0.0,
+            "upper": 0.1,
+            "count": 3,
+            "mean_probability": 0.06191355052357741,
+            "positive_rate": 0.3333333333333333
+          },
+          {
+            "lower": 0.1,
+            "upper": 0.2,
+            "count": 17,
+            "mean_probability": 0.16451864966619634,
+            "positive_rate": 0.29411764705882354
+          },
+          {
+            "lower": 0.2,
+            "upper": 0.3,
+            "count": 24,
+            "mean_probability": 0.24596490277032454,
+            "positive_rate": 0.625
+          },
+          {
+            "lower": 0.3,
+            "upper": 0.4,
+            "count": 26,
+            "mean_probability": 0.3442136827900271,
+            "positive_rate": 0.46153846153846156
+          },
+          {
+            "lower": 0.4,
+            "upper": 0.5,
+            "count": 30,
+            "mean_probability": 0.44685647300893794,
+            "positive_rate": 0.6
+          },
+          {
+            "lower": 0.5,
+            "upper": 0.6,
+            "count": 19,
+            "mean_probability": 0.5371691467099491,
+            "positive_rate": 0.6842105263157895
+          },
+          {
+            "lower": 0.6,
+            "upper": 0.7,
+            "count": 12,
+            "mean_probability": 0.6477206631057887,
+            "positive_rate": 0.6666666666666666
+          },
+          {
+            "lower": 0.7,
+            "upper": 0.8,
+            "count": 11,
+            "mean_probability": 0.7600331563581464,
+            "positive_rate": 0.9090909090909091
+          },
+          {
+            "lower": 0.8,
+            "upper": 0.9,
+            "count": 26,
+            "mean_probability": 0.8534385892206626,
+            "positive_rate": 1.0
+          },
+          {
+            "lower": 0.9,
+            "upper": 1.0,
+            "count": 12,
+            "mean_probability": 0.928753127683679,
+            "positive_rate": 1.0
+          }
+        ],
+        "bootstrap": {
+          "iterations": 200,
+          "seed": 0,
+          "roc_auc_ci95": [
+            0.7189791666666666,
+            0.7930868055555556
+          ],
+          "brier_ci95": [
+            0.18903687839690636,
+            0.23038382893399081
+          ],
+          "ece_ci95": [
+            0.13688422635560374,
+            0.2089553689761068
+          ]
+        }
+      }
+    },
+    "news": {
+      "ai_vs_human": {
+        "n": 120,
+        "positives": 60,
+        "base_rate": 0.5,
+        "roc_auc_raw_score": 0.81,
+        "roc_auc_calibrated": 0.81,
+        "brier": 0.23132623063322003,
+        "log_loss": 0.6630915046321929,
+        "brier_raw_score_as_probability": 0.31115437189515627,
+        "ece": 0.21176235918149938,
+        "mean_probability": 0.7117623591814993,
+        "reliability_bins": [
+          {
+            "lower": 0.0,
+            "upper": 0.1,
+            "count": 2,
+            "mean_probability": 0.07750155280894842,
+            "positive_rate": 0.0
+          },
+          {
+            "lower": 0.1,
+            "upper": 0.2,
+            "count": 4,
+            "mean_probability": 0.1381786056745159,
+            "positive_rate": 0.0
+          },
+          {
+            "lower": 0.2,
+            "upper": 0.3,
+            "count": 4,
+            "mean_probability": 0.25743386892504494,
+            "positive_rate": 0.25
+          },
+          {
+            "lower": 0.3,
+            "upper": 0.4,
+            "count": 6,
+            "mean_probability": 0.34289569930102953,
+            "positive_rate": 0.16666666666666666
+          },
+          {
+            "lower": 0.4,
+            "upper": 0.5,
+            "count": 3,
+            "mean_probability": 0.4249165880556373,
+            "positive_rate": 0.0
+          },
+          {
+            "lower": 0.5,
+            "upper": 0.6,
+            "count": 13,
+            "mean_probability": 0.5584021932829,
+            "positive_rate": 0.3076923076923077
+          },
+          {
+            "lower": 0.6,
+            "upper": 0.7,
+            "count": 14,
+            "mean_probability": 0.6493166190825994,
+            "positive_rate": 0.21428571428571427
+          },
+          {
+            "lower": 0.7,
+            "upper": 0.8,
+            "count": 21,
+            "mean_probability": 0.7505969053195708,
+            "positive_rate": 0.47619047619047616
+          },
+          {
+            "lower": 0.8,
+            "upper": 0.9,
+            "count": 17,
+            "mean_probability": 0.8549173567221865,
+            "positive_rate": 0.5882352941176471
+          },
+          {
+            "lower": 0.9,
+            "upper": 1.0,
+            "count": 36,
+            "mean_probability": 0.9360031911657902,
+            "positive_rate": 0.8611111111111112
+          }
+        ],
+        "bootstrap": {
+          "iterations": 200,
+          "seed": 0,
+          "roc_auc_ci95": [
+            0.7494583333333334,
+            0.8719513888888889
+          ],
+          "brier_ci95": [
+            0.1964736946541691,
+            0.2641190234800311
+          ],
+          "ece_ci95": [
+            0.1746223134073934,
+            0.2645464539861952
+          ]
+        }
+      },
+      "ai+rew_vs_human": {
+        "n": 120,
+        "positives": 60,
+        "base_rate": 0.5,
+        "roc_auc_raw_score": 0.5386111111111112,
+        "roc_auc_calibrated": 0.5386111111111112,
+        "brier": 0.3048471358939493,
+        "log_loss": 0.8614836981541761,
+        "brier_raw_score_as_probability": 0.328084325871276,
+        "ece": 0.2283087966716418,
+        "mean_probability": 0.6060393163365314,
+        "reliability_bins": [
+          {
+            "lower": 0.0,
+            "upper": 0.1,
+            "count": 4,
+            "mean_probability": 0.07250353318149601,
+            "positive_rate": 0.5
+          },
+          {
+            "lower": 0.1,
+            "upper": 0.2,
+            "count": 5,
+            "mean_probability": 0.1321996782311648,
+            "positive_rate": 0.2
+          },
+          {
+            "lower": 0.2,
+            "upper": 0.3,
+            "count": 9,
+            "mean_probability": 0.2577160944171155,
+            "positive_rate": 0.6666666666666666
+          },
+          {
+            "lower": 0.3,
+            "upper": 0.4,
+            "count": 10,
+            "mean_probability": 0.3393373806257538,
+            "positive_rate": 0.5
+          },
+          {
+            "lower": 0.4,
+            "upper": 0.5,
+            "count": 5,
+            "mean_probability": 0.4372716930303443,
+            "positive_rate": 0.4
+          },
+          {
+            "lower": 0.5,
+            "upper": 0.6,
+            "count": 15,
+            "mean_probability": 0.5633642205362538,
+            "positive_rate": 0.4
+          },
+          {
+            "lower": 0.6,
+            "upper": 0.7,
+            "count": 19,
+            "mean_probability": 0.6555037592901133,
+            "positive_rate": 0.42105263157894735
+          },
+          {
+            "lower": 0.7,
+            "upper": 0.8,
+            "count": 25,
+            "mean_probability": 0.7512099907476616,
+            "positive_rate": 0.56
+          },
+          {
+            "lower": 0.8,
+            "upper": 0.9,
+            "count": 21,
+            "mean_probability": 0.8420630218942246,
+            "positive_rate": 0.6666666666666666
+          },
+          {
+            "lower": 0.9,
+            "upper": 1.0,
+            "count": 7,
+            "mean_probability": 0.9294171931874953,
+            "positive_rate": 0.2857142857142857
+          }
+        ],
+        "bootstrap": {
+          "iterations": 200,
+          "seed": 0,
+          "roc_auc_ci95": [
+            0.4936111111111111,
+            0.5892083333333334
+          ],
+          "brier_ci95": [
+            0.2815807372580624,
+            0.32722206212464044
+          ],
+          "ece_ci95": [
+            0.19126990363143848,
+            0.28472213943253327
+          ]
+        }
+      },
+      "any_ai_vs_human": {
+        "n": 180,
+        "positives": 120,
+        "base_rate": 0.6666666666666666,
+        "roc_auc_raw_score": 0.6743055555555556,
+        "roc_auc_calibrated": 0.6743055555555556,
+        "brier": 0.22077672294428738,
+        "log_loss": 0.6443959509309887,
+        "brier_raw_score_as_probability": 0.2261948737125041,
+        "ece": 0.11130389678064248,
+        "mean_probability": 0.6808520081630756,
+        "reliability_bins": [
+          {
+            "lower": 0.0,
+            "upper": 0.1,
+            "count": 4,
+            "mean_probability": 0.07250353318149601,
+            "positive_rate": 0.5
+          },
+          {
+            "lower": 0.1,
+            "upper": 0.2,
+            "count": 5,
+            "mean_probability": 0.1321996782311648,
+            "positive_rate": 0.2
+          },
+          {
+            "lower": 0.2,
+            "upper": 0.3,
+            "count": 10,
+            "mean_probability": 0.260108014807938,
+            "positive_rate": 0.7
+          },
+          {
+            "lower": 0.3,
+            "upper": 0.4,
+            "count": 11,
+            "mean_probability": 0.3370215774961633,
+            "positive_rate": 0.5454545454545454
+          },
+          {
+            "lower": 0.4,
+            "upper": 0.5,
+            "count": 5,
+            "mean_probability": 0.4372716930303443,
+            "positive_rate": 0.4
+          },
+          {
+            "lower": 0.5,
+            "upper": 0.6,
+            "count": 19,
+            "mean_probability": 0.5602681591366799,
+            "positive_rate": 0.5263157894736842
+          },
+          {
+            "lower": 0.6,
+            "upper": 0.7,
+            "count": 22,
+            "mean_probability": 0.6543473546843243,
+            "positive_rate": 0.5
+          },
+          {
+            "lower": 0.7,
+            "upper": 0.8,
+            "count": 35,
+            "mean_probability": 0.7503616364423208,
+            "positive_rate": 0.6857142857142857
+          },
+          {
+            "lower": 0.8,
+            "upper": 0.9,
+            "count": 31,
+            "mean_probability": 0.8473539714654756,
+            "positive_rate": 0.7741935483870968
+          },
+          {
+            "lower": 0.9,
+            "upper": 1.0,
+            "count": 38,
+            "mean_probability": 0.9351659411110497,
+            "positive_rate": 0.868421052631579
+          }
+        ],
+        "bootstrap": {
+          "iterations": 200,
+          "seed": 0,
+          "roc_auc_ci95": [
+            0.6257708333333334,
+            0.7190381944444444
+          ],
+          "brier_ci95": [
+            0.20440842402508452,
+            0.238625938365258
+          ],
+          "ece_ci95": [
+            0.09248332698973417,
+            0.166108586582943
+          ]
+        }
+      }
+    }
+  }
+}

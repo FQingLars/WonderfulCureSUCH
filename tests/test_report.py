@@ -9,6 +9,7 @@ from tests.factories import model_info
 from wonderful_cure.domain.interpretation import interpret_empirically
 from wonderful_cure.domain.models import (
     AnalysisReport,
+    CalibrationResult,
     DocumentInfo,
     MetricResult,
     SentenceStats,
@@ -105,6 +106,7 @@ def test_report_to_dict_has_stable_shape() -> None:
     assert data["metrics"]["rank"]["top1_rate"] == 0.5
     assert data["sentence_stats"][0]["perplexity"] == 1.648721
     assert data["warnings"] == ["предупреждение"]
+    assert data["calibration"] is None
 
 
 def test_json_writer_returns_valid_utf8_json() -> None:
@@ -149,6 +151,32 @@ def test_console_writer_formats_empirical_interpretation() -> None:
     assert "Эмпирическая оценка AI-похожести:" in output
     assert "Нечёткие уровни:" in output
     assert "эмпирическая эвристика" in output
+
+
+def test_report_and_console_include_calibration() -> None:
+    calibration = CalibrationResult(
+        probability=0.87,
+        method_version="ru-hard-human-vs-ai-platt-v2",
+        selected_method="platt",
+        target="human_vs_ai",
+        target_label="человек против сгенерированного ИИ-текста",
+        dataset_name="CoffeBank/Ru-hard-detection-dataset",
+        disclaimer="Калибровка не является доказательством авторства.",
+    )
+    report = replace(_interpreted_report(), schema_version=4, calibration=calibration)
+
+    data = report_to_dict(report)
+    section = data["calibration"]
+    output = ConsoleReportWriter().render(report)
+
+    assert data["schema_version"] == 4
+    assert section["probability"] == 0.87
+    assert section["method_version"] == calibration.method_version
+    assert section["target"] == "human_vs_ai"
+    assert section["dataset"] == calibration.dataset_name
+    assert "Калиброванная вероятность" in output
+    assert "87.0%" in output
+    assert "не является доказательством" in output
 
 
 def test_report_metric_lookup_raises_for_unknown_name() -> None:

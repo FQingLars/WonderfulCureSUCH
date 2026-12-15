@@ -150,6 +150,17 @@ class SentenceInterpretation:
 
 
 @dataclass(frozen=True, slots=True)
+class CalibrationResult:
+    probability: float
+    method_version: str
+    selected_method: str
+    target: str
+    target_label: str
+    dataset_name: str
+    disclaimer: str
+
+
+@dataclass(frozen=True, slots=True)
 class AnalysisReport:
     schema_version: int
     tool_version: str
@@ -160,6 +171,7 @@ class AnalysisReport:
     warnings: tuple[str, ...]
     interpretation: EmpiricalInterpretation | None = None
     sentence_interpretations: tuple[SentenceInterpretation, ...] = ()
+    calibration: CalibrationResult | None = None
 
     def metric(self, name: str) -> MetricResult:
         for result in self.metrics:

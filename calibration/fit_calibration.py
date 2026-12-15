@@ -1,12 +1,17 @@
 """Калибровка эмпирического индекса на признаках Ru-hard.
 
-Вход — JSONL, полученный ``calibration/extract_features.py``. Основная модель:
-``p = sigmoid(a * empirical_score + b)`` (Platt). Альтернатива — монотонная
-изотоническая регрессия; выбор делается по Brier на validation, итог считается
-один раз на test. Разбиение уже записано в признаках и сделано по группам
-исходных текстов, поэтому производные варианты не утекают между выборками.
+Вход — JSONL, полученный ``calibration/extract_features.py``. Калибровка
+строится отдельно для двух целей:
 
-Скрипт не меняет основной CLI и формат отчёта: это исследовательский этап.
+* ``human_vs_ai`` — человек против сгенерированного ИИ-текста;
+* ``human_vs_any_ai`` — человек против любого ИИ-участия (генерация или
+  перефразирование).
+
+Метод (Platt или монотонная изотоническая регрессия) выбирается по групповой
+k-fold кросс-валидации: все варианты одного исходного ``id`` всегда лежат в
+одном фолде. После выбора обе модели переобучаются на всех группах, а внешние
+жанры проверяются отдельно и в обучение не попадают. Скрипт не меняет основной
+CLI: он готовит JSON-артефакты для ``--calibration``.
 """
 
 from __future__ import annotations
@@ -14,8 +19,9 @@ from __future__ import annotations
 import argparse
 import json
 import math
-from collections import defaultdict
-from collections.abc import Callable, Sequence
+import random
+from collections import Counter, defaultdict
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -25,7 +31,15 @@ from sklearn.isotonic import IsotonicRegression
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import brier_score_loss, log_loss, roc_auc_score
 
-CALIBRATION_SCHEMA_VERSION = 1
+from wonderful_cure.domain.calibration import (
+    CALIBRATION_SCHEMA_VERSION,
+    TARGET_HUMAN_VS_AI,
+    TARGET_HUMAN_VS_ANY_AI,
+    TARGET_LABELS,
+    IsotonicParameters,
+    PlattParameters,
+)
+
 DISCLAIMER = (
     "Калибровка обучена на подвыборке Ru-hard-detection-dataset и применима "
     "прежде всего к похожим русскоязычным научным текстам и той же модели. "
@@ -33,6 +47,28 @@ DISCLAIMER = (
     "доказательство авторства; на других жанрах, языках и моделях возможен сдвиг."
 )
 SOURCE_ORDER = {"human": 0, "ai": 1, "ai+rew": 2}
+OUTPUT_FILES = {
+    TARGET_HUMAN_VS_AI: "ru-hard-human-vs-ai.json",
+    TARGET_HUMAN_VS_ANY_AI: "ru-hard-human-vs-any-ai.json",
+}
+
+
+@dataclass(frozen=True, slots=True)
+class TargetSpec:
+    key: str
+    positive_sources: frozenset[str]
+
+
+TARGET_SPECS: dict[str, TargetSpec] = {
+    TARGET_HUMAN_VS_AI: TargetSpec(
+        key=TARGET_HUMAN_VS_AI,
+        positive_sources=frozenset({"ai"}),
+    ),
+    TARGET_HUMAN_VS_ANY_AI: TargetSpec(
+        key=TARGET_HUMAN_VS_ANY_AI,
+        positive_sources=frozenset({"ai", "ai+rew"}),
+    ),
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -50,31 +86,6 @@ class FeatureRecord:
     @property
     def group_key(self) -> tuple[str, int]:
         return (self.genre, self.id)
-
-
-@dataclass(frozen=True, slots=True)
-class PlattModel:
-    coefficient: float
-    intercept: float
-
-    def predict(self, scores: Sequence[float]) -> np.ndarray:
-        return np.asarray([_sigmoid(self.coefficient * score + self.intercept) for score in scores])
-
-
-@dataclass(frozen=True, slots=True)
-class IsotonicModel:
-    x: tuple[float, ...]
-    y: tuple[float, ...]
-
-    def predict(self, scores: Sequence[float]) -> np.ndarray:
-        return np.interp(np.asarray(scores, dtype=float), np.asarray(self.x), np.asarray(self.y))
-
-
-def _sigmoid(value: float) -> float:
-    if value >= 0.0:
-        return 1.0 / (1.0 + math.exp(-value))
-    exponent = math.exp(value)
-    return exponent / (1.0 + exponent)
 
 
 def load_features(path: Path) -> tuple[FeatureRecord, ...]:
@@ -165,29 +176,20 @@ def _validate_group_splits(records: Sequence[FeatureRecord]) -> None:
             )
 
 
-def _split_records(
-    records: Sequence[FeatureRecord],
-    split: str,
-    *,
-    sources: frozenset[str] = frozenset({"human", "ai"}),
-) -> list[FeatureRecord]:
-    return [record for record in records if record.split == split and record.source in sources]
-
-
-def fit_platt(scores: Sequence[float], labels: Sequence[int]) -> PlattModel:
+def fit_platt(scores: Sequence[float], labels: Sequence[int]) -> PlattParameters:
     x = np.asarray(scores, dtype=float).reshape(-1, 1)
     y = np.asarray(labels, dtype=int)
     if len(set(labels)) != 2:
         raise ValueError("для калибровки нужны оба класса")
     classifier = LogisticRegression(solver="lbfgs", alpha=1e-6, max_iter=1000)
     classifier.fit(x, y)
-    return PlattModel(
+    return PlattParameters(
         coefficient=float(classifier.coef_[0][0]),
         intercept=float(classifier.intercept_[0]),
     )
 
 
-def fit_isotonic(scores: Sequence[float], labels: Sequence[int]) -> IsotonicModel:
+def fit_isotonic(scores: Sequence[float], labels: Sequence[int]) -> IsotonicParameters:
     y = np.asarray(labels, dtype=int)
     if len(set(labels)) != 2:
         raise ValueError("для калибровки нужны оба класса")
@@ -198,7 +200,7 @@ def fit_isotonic(scores: Sequence[float], labels: Sequence[int]) -> IsotonicMode
         y_max=1.0,
     )
     regressor.fit(np.asarray(scores, dtype=float), y)
-    return IsotonicModel(
+    return IsotonicParameters(
         x=tuple(float(value) for value in regressor.X_thresholds_),
         y=tuple(float(value) for value in regressor.y_thresholds_),
     )
@@ -207,35 +209,35 @@ def fit_isotonic(scores: Sequence[float], labels: Sequence[int]) -> IsotonicMode
 def reliability_bins(
     labels: Sequence[int],
     probabilities: Sequence[float],
-    *,
     n_bins: int = 10,
 ) -> dict[str, Any]:
-    y = np.asarray(labels, dtype=float)
-    p = np.asarray(probabilities, dtype=float)
-    if len(y) != len(p):
-        raise ValueError("labels и probabilities разной длины")
-    if len(y) == 0:
-        raise ValueError("нет примеров для reliability")
+    if n_bins < 1:
+        raise ValueError("n_bins должен быть положительным")
+    if len(labels) != len(probabilities) or not labels:
+        raise ValueError("нужны непустые списки одинаковой длины")
+    buckets: list[list[tuple[int, float]]] = [[] for _ in range(n_bins)]
+    for label, probability in zip(labels, probabilities, strict=True):
+        if not 0.0 <= probability <= 1.0:
+            raise ValueError("вероятность вне [0, 1]")
+        index = min(int(probability * n_bins), n_bins - 1)
+        buckets[index].append((label, probability))
+
     bins: list[dict[str, Any]] = []
     ece = 0.0
-    for index in range(n_bins):
-        low = index / n_bins
-        high = (index + 1) / n_bins
-        upper_mask = p <= high if index == n_bins - 1 else p < high
-        mask = (p >= low) & upper_mask
-        count = int(mask.sum())
-        if count == 0:
+    total = len(labels)
+    for index, bucket in enumerate(buckets):
+        if not bucket:
             continue
-        mean_prediction = float(p[mask].mean())
-        positive_rate = float(y[mask].mean())
-        ece += (count / len(y)) * abs(mean_prediction - positive_rate)
+        mean_probability = sum(probability for _, probability in bucket) / len(bucket)
+        positive_rate = sum(label for label, _ in bucket) / len(bucket)
+        ece += (len(bucket) / total) * abs(positive_rate - mean_probability)
         bins.append(
             {
-                "lower": round(low, 4),
-                "upper": round(high, 4),
-                "count": count,
-                "mean_probability": round(mean_prediction, 6),
-                "positive_rate": round(positive_rate, 6),
+                "lower": index / n_bins,
+                "upper": (index + 1) / n_bins,
+                "count": len(bucket),
+                "mean_probability": mean_probability,
+                "positive_rate": positive_rate,
             }
         )
     return {"ece": ece, "bins": bins}
@@ -250,8 +252,6 @@ def _bootstrap(
     seed: int,
     iterations: int,
 ) -> dict[str, Any]:
-    if iterations < 0:
-        raise ValueError("bootstrap iterations не может быть отрицательным")
     if iterations == 0:
         return {"iterations": 0}
     unique_groups = sorted(set(group_keys))
@@ -341,207 +341,316 @@ def evaluate_predictions(
     return result
 
 
-def _robustness(
-    test_records: Sequence[FeatureRecord],
-    probabilities: Callable[[Sequence[float]], np.ndarray],
+def _eligible(records: Sequence[FeatureRecord], spec: TargetSpec) -> list[FeatureRecord]:
+    return [
+        record
+        for record in records
+        if record.source == "human" or record.source in spec.positive_sources
+    ]
+
+
+def _labels(records: Sequence[FeatureRecord]) -> list[int]:
+    return [0 if record.source == "human" else 1 for record in records]
+
+
+def _source_breakdown(
+    records: Sequence[FeatureRecord],
+    probabilities: Sequence[float],
+    positive_sources: Sequence[str] = ("ai", "ai+rew"),
 ) -> dict[str, Any]:
-    humans = [record for record in test_records if record.source == "human"]
-    result: dict[str, Any] = {}
-    if not humans:
-        return result
-    for source in ("ai", "ai+rew"):
-        positives = [record for record in test_records if record.source == source]
-        if not positives:
+    """Метрики по отдельным источникам positives на фоне human."""
+
+    breakdown: dict[str, Any] = {}
+    for source in positive_sources:
+        selected = [
+            (record, probability)
+            for record, probability in zip(records, probabilities, strict=True)
+            if record.source in {"human", source}
+        ]
+        if not any(record.source == source for record, _ in selected):
             continue
-        selected = [*humans, *positives]
-        labels = [0] * len(humans) + [1] * len(positives)
-        scores = [record.score for record in selected]
-        probs = probabilities(scores)
-        metrics = evaluate_predictions(labels, scores, probs.tolist())
-        human_probs = probs[: len(humans)]
-        positive_probs = probs[len(humans) :]
-        metrics["mean_probability_positives"] = (
-            float(np.mean(positive_probs)) if len(positive_probs) else None
+        if not any(record.source == "human" for record, _ in selected):
+            continue
+        breakdown[f"{source}_vs_human"] = evaluate_predictions(
+            [0 if record.source == "human" else 1 for record, _ in selected],
+            [record.score for record, _ in selected],
+            [probability for _, probability in selected],
         )
-        metrics["detection_rate_at_0.5"] = (
-            float(np.mean(positive_probs >= 0.5)) if len(positive_probs) else None
-        )
-        metrics["human_false_positive_rate_at_0.5"] = (
-            float(np.mean(human_probs >= 0.5)) if len(human_probs) else None
-        )
-        result[source] = metrics
-
-        generators = sorted({record.generator for record in positives if record.generator})
-        per_generator: dict[str, Any] = {}
-        for generator in generators:
-            group = [record for record in positives if record.generator == generator]
-            selected_group = [*humans, *group]
-            group_labels = [0] * len(humans) + [1] * len(group)
-            group_scores = [record.score for record in selected_group]
-            group_probs = probabilities(group_scores)
-            generator_metrics = evaluate_predictions(
-                group_labels,
-                group_scores,
-                group_probs.tolist(),
-            )
-            per_generator[str(generator)] = {
-                "n_positive": len(group),
-                "roc_auc_raw_score": generator_metrics["roc_auc_raw_score"],
-                "brier": generator_metrics["brier"],
-                "ece": generator_metrics["ece"],
-                "mean_probability_positive": float(np.mean(group_probs[len(humans) :])),
-            }
-        if per_generator:
-            result[f"{source}_by_generator"] = per_generator
-    return result
+    return breakdown
 
 
-def fit_and_evaluate(
+def _assign_folds(
     records: Sequence[FeatureRecord],
     *,
+    folds: int,
+    seed: int,
+) -> dict[tuple[str, int], int]:
+    if folds < 2:
+        raise ValueError("число фолдов должно быть не меньше двух")
+    group_keys = sorted({record.group_key for record in records})
+    if len(group_keys) < folds:
+        raise ValueError("групп меньше, чем фолдов кросс-валидации")
+    rng = random.Random(seed)
+    rng.shuffle(group_keys)
+    return {key: index % folds for index, key in enumerate(group_keys)}
+
+
+def _fit_model(
+    method: str,
+    scores: Sequence[float],
+    labels: Sequence[int],
+) -> PlattParameters | IsotonicParameters:
+    if method == "platt":
+        return fit_platt(scores, labels)
+    if method == "isotonic":
+        return fit_isotonic(scores, labels)
+    raise ValueError(f"неизвестный метод калибровки: {method!r}")
+
+
+def _cross_validate(
+    records: Sequence[FeatureRecord],
+    spec: TargetSpec,
+    *,
+    folds: int,
+    seed: int,
+    bootstrap_iterations: int,
+) -> dict[str, Any]:
+    eligible = _eligible(records, spec)
+    fold_by_group = _assign_folds(eligible, folds=folds, seed=seed)
+    candidates: dict[str, Any] = {}
+    for method in ("platt", "isotonic"):
+        method_records: list[FeatureRecord] = []
+        method_probabilities: list[float] = []
+        for fold in range(folds):
+            train = [record for record in eligible if fold_by_group[record.group_key] != fold]
+            validation = [record for record in eligible if fold_by_group[record.group_key] == fold]
+            if not validation:
+                raise ValueError(f"пустой фолд {fold}")
+            model = _fit_model(
+                method,
+                [record.score for record in train],
+                _labels(train),
+            )
+            method_probabilities.extend(model.predict_many([record.score for record in validation]))
+            method_records.extend(validation)
+        method_labels = _labels(method_records)
+        metrics = evaluate_predictions(
+            method_labels,
+            [record.score for record in method_records],
+            method_probabilities,
+            group_keys=[record.group_key for record in method_records],
+            bootstrap_seed=seed,
+            bootstrap_iterations=bootstrap_iterations,
+        )
+        breakdown = (
+            _source_breakdown(method_records, method_probabilities)
+            if len(spec.positive_sources) > 1
+            else {}
+        )
+        candidates[method] = {"metrics": metrics, "breakdown": breakdown}
+
+    selected_method = min(
+        candidates,
+        key=lambda method: (
+            candidates[method]["metrics"]["brier"],
+            method != "platt",
+        ),
+    )
+    all_scores = [record.score for record in eligible]
+    all_labels = _labels(eligible)
+    platt_final = fit_platt(all_scores, all_labels)
+    isotonic_final = fit_isotonic(all_scores, all_labels)
+    selected_model = platt_final if selected_method == "platt" else isotonic_final
+    return {
+        "candidates": candidates,
+        "selected_method": selected_method,
+        "selected_metrics": candidates[selected_method]["metrics"],
+        "selected_breakdown": candidates[selected_method]["breakdown"],
+        "platt_final": platt_final,
+        "isotonic_final": isotonic_final,
+        "selected_model": selected_model,
+    }
+
+
+def _external_validation(
+    external_records: Sequence[FeatureRecord],
+    model: PlattParameters | IsotonicParameters,
+    *,
+    seed: int,
+    bootstrap_iterations: int,
+) -> dict[str, Any]:
+    if not external_records:
+        return {}
+    by_genre: dict[str, list[FeatureRecord]] = defaultdict(list)
+    for record in external_records:
+        by_genre[record.genre].append(record)
+    results: dict[str, Any] = {}
+    for genre, genre_records in sorted(by_genre.items()):
+        humans = [record for record in genre_records if record.source == "human"]
+        if not humans:
+            continue
+        entry: dict[str, Any] = {}
+        for source in ("ai", "ai+rew"):
+            positives = [record for record in genre_records if record.source == source]
+            if not positives:
+                continue
+            selected = [*humans, *positives]
+            probabilities = list(model.predict_many([record.score for record in selected]))
+            entry[f"{source}_vs_human"] = evaluate_predictions(
+                [0] * len(humans) + [1] * len(positives),
+                [record.score for record in selected],
+                probabilities,
+                group_keys=[record.group_key for record in selected],
+                bootstrap_seed=seed,
+                bootstrap_iterations=bootstrap_iterations,
+            )
+        if "ai+rew_vs_human" in entry and "ai_vs_human" in entry:
+            both = [
+                record for record in genre_records if record.source in {"human", "ai", "ai+rew"}
+            ]
+            probabilities = list(model.predict_many([record.score for record in both]))
+            entry["any_ai_vs_human"] = evaluate_predictions(
+                [0 if record.source == "human" else 1 for record in both],
+                [record.score for record in both],
+                probabilities,
+                group_keys=[record.group_key for record in both],
+                bootstrap_seed=seed,
+                bootstrap_iterations=bootstrap_iterations,
+            )
+        if entry:
+            results[genre] = entry
+    return results
+
+
+def fit_with_cv(
+    records: Sequence[FeatureRecord],
+    *,
+    target: str,
+    folds: int = 5,
     seed: int = 0,
     bootstrap_iterations: int = 200,
+    external_records: Sequence[FeatureRecord] = (),
 ) -> dict[str, Any]:
-    _validate_group_splits(records)
-    train = _split_records(records, "train")
-    validation = _split_records(records, "validation")
-    test = _split_records(records, "test")
-    for name, part in (("train", train), ("validation", validation), ("test", test)):
-        if not part:
-            raise ValueError(f"пустая выборка {name}")
-        if len({record.label for record in part}) != 2:
-            raise ValueError(f"в выборке {name} должны быть оба класса")
+    if target not in TARGET_SPECS:
+        raise ValueError(f"неизвестная цель калибровки: {target!r}")
+    spec = TARGET_SPECS[target]
+    base_records = list(records)
+    if not base_records:
+        raise ValueError("нет записей для обучения")
+    base_models = {record.model_name for record in base_records}
+    if len(base_models) != 1:
+        raise ValueError("признаки посчитаны разными моделями")
+    external_models = {record.model_name for record in external_records}
+    if not external_models.issubset(base_models):
+        raise ValueError("внешние признаки посчитаны другой моделью")
+    if folds < 2:
+        raise ValueError("число фолдов должно быть не меньше двух")
 
-    train_scores = [record.score for record in train]
-    train_labels = [int(record.label) for record in train]
-    platt = fit_platt(train_scores, train_labels)
-    isotonic = fit_isotonic(train_scores, train_labels)
-    candidates: dict[str, Callable[[Sequence[float]], np.ndarray]] = {
-        "platt": platt.predict,
-        "isotonic": isotonic.predict,
-    }
-
-    validation_metrics: dict[str, Any] = {}
-    validation_scores = [record.score for record in validation]
-    validation_labels = [int(record.label) for record in validation]
-    for name, predictor in candidates.items():
-        validation_metrics[name] = evaluate_predictions(
-            validation_labels,
-            validation_scores,
-            predictor(validation_scores).tolist(),
-        )
-    selected_name = min(
-        validation_metrics,
-        key=lambda name: (validation_metrics[name]["brier"], name != "platt"),
-    )
-    selected_predictor = candidates[selected_name]
-
-    test_scores = [record.score for record in test]
-    test_labels = [int(record.label) for record in test]
-    test_probabilities = selected_predictor(test_scores)
-    test_group_keys = [record.group_key for record in test]
-    test_metrics = evaluate_predictions(
-        test_labels,
-        test_scores,
-        test_probabilities.tolist(),
-        group_keys=test_group_keys,
-        bootstrap_seed=seed,
+    result = _cross_validate(
+        base_records,
+        spec,
+        folds=folds,
+        seed=seed,
         bootstrap_iterations=bootstrap_iterations,
     )
-    train_metrics = evaluate_predictions(
-        train_labels,
-        train_scores,
-        selected_predictor(train_scores).tolist(),
+    selected_method = result["selected_method"]
+    selected_model = result["selected_model"]
+    platt_final = result["platt_final"]
+    isotonic_final = result["isotonic_final"]
+    sources = Counter(record.source for record in base_records)
+    group_count = len({record.group_key for record in base_records})
+    genres = sorted({record.genre for record in base_records})
+    external = _external_validation(
+        external_records,
+        selected_model,
+        seed=seed,
+        bootstrap_iterations=bootstrap_iterations,
     )
 
-    def counts(part: Sequence[FeatureRecord]) -> dict[str, Any]:
-        return {
-            "records": len(part),
-            "groups": len({record.group_key for record in part}),
-            "human": sum(1 for record in part if record.source == "human"),
-            "ai": sum(1 for record in part if record.source == "ai"),
-        }
-
-    all_records = list(records)
-    models = sorted({record.model_name for record in all_records})
-    genres = sorted({record.genre for record in all_records})
-    calibration: dict[str, Any] = {
-        "selected_method": selected_name,
-        "selection_metric": "brier_validation",
-        "platt": {
-            "coefficient": platt.coefficient,
-            "intercept": platt.intercept,
-            "formula": "sigmoid(coefficient * empirical_score + intercept)",
-        },
-        "isotonic": {
-            "x": list(isotonic.x),
-            "y": list(isotonic.y),
-            "prediction": "linear interpolation with clipping outside [min(x), max(x)]",
-        },
-    }
-    return {
+    method_version = f"ru-hard-{target.replace('_', '-')}-{selected_method}-v2"
+    artifact: dict[str, Any] = {
         "schema_version": CALIBRATION_SCHEMA_VERSION,
-        "method_version": f"ru-hard-{selected_name}-v1",
+        "method_version": method_version,
+        "target": target,
         "disclaimer": DISCLAIMER,
         "dataset": {
             "name": "CoffeBank/Ru-hard-detection-dataset",
             "license": "MIT",
             "genres": genres,
             "cleaning": "markdown markers removed symmetrically",
-            "target": "human=0, ai=1; ai+rew only for robustness diagnostics",
+            "target": TARGET_LABELS[target],
         },
-        "model": {"name": models[0]} if len(models) == 1 else {"names": models},
-        "split": {
+        "model": {"name": next(iter(base_models))},
+        "protocol": {
+            "kind": "grouped_kfold_cv",
+            "folds": folds,
             "seed": seed,
-            "unit": "genre + original id",
-            "train": counts(train),
-            "validation": counts(validation),
-            "test": counts(test),
+            "group_unit": "genre + original id",
+            "selection_metric": "cv_brier",
+            "final_fit": "all groups of the training sample",
+            "groups": group_count,
+            "records": len(base_records),
+            "source_counts": dict(sorted(sources.items())),
         },
-        "calibration": calibration,
+        "calibration": {
+            "selected_method": selected_method,
+            "selection_metric": "cv_brier",
+            "platt": {
+                "coefficient": platt_final.coefficient,
+                "intercept": platt_final.intercept,
+                "formula": "sigmoid(coefficient * empirical_score + intercept)",
+            },
+            "isotonic": {
+                "x": list(isotonic_final.x),
+                "y": list(isotonic_final.y),
+                "prediction": "linear interpolation with clipping outside [min(x), max(x)]",
+            },
+        },
         "metrics": {
-            "train_selected": train_metrics,
-            "validation_candidates": validation_metrics,
-            "test_selected": test_metrics,
+            "cv_candidates": result["candidates"],
+            "cv_selected": {
+                "method": selected_method,
+                "metrics": result["selected_metrics"],
+                "breakdown": result["selected_breakdown"],
+            },
         },
-        "robustness_test": _robustness(
-            [record for record in records if record.split == "test"],
-            selected_predictor,
-        ),
+        "external_validation": external,
     }
+    return artifact
 
 
-def _format_summary(artifact: dict[str, Any]) -> str:
-    metrics = artifact["metrics"]
-    test = metrics["test_selected"]
-    bootstrap = test.get("bootstrap", {})
+def _format_metrics(name: str, metrics: dict[str, Any]) -> str:
+    bootstrap = metrics.get("bootstrap", {})
     lines = [
-        f"Калибровка Ru-hard: {artifact['method_version']}",
-        f"Модель: {artifact['model']}",
-        f"Split: {json.dumps(artifact['split'], ensure_ascii=False)}",
-        "Validation Brier: "
-        + ", ".join(
-            f"{name}={values['brier']:.4f}"
-            for name, values in metrics["validation_candidates"].items()
-        ),
-        f"Test: AUC={test['roc_auc_raw_score']:.4f} "
-        f"Brier={test['brier']:.4f} ECE={test['ece']:.4f} "
-        f"mean_p={test['mean_probability']:.3f} base_rate={test['base_rate']:.3f}",
+        f"{name}: n={metrics['n']} AUC={metrics['roc_auc_raw_score']:.4f} "
+        f"Brier={metrics['brier']:.4f} ECE={metrics['ece']:.4f} "
+        f"mean_p={metrics['mean_probability']:.3f} base_rate={metrics['base_rate']:.3f}"
     ]
     if "roc_auc_ci95" in bootstrap:
         lines.append(
-            "Test bootstrap 95% CI: "
-            f"AUC={bootstrap['roc_auc_ci95']} Brier={bootstrap['brier_ci95']} "
-            f"ECE={bootstrap['ece_ci95']}"
+            f"  bootstrap 95% CI: AUC={bootstrap['roc_auc_ci95']} "
+            f"Brier={bootstrap['brier_ci95']} ECE={bootstrap['ece_ci95']}"
         )
-    robustness = artifact.get("robustness_test", {})
-    for key, value in robustness.items():
-        if key.endswith("_by_generator") or not isinstance(value, dict):
-            continue
-        lines.append(
-            f"Robustness {key}: AUC={value['roc_auc_raw_score']:.4f} "
-            f"Brier={value['brier']:.4f} mean_p_pos={value.get('mean_probability_positives')}"
-        )
+    return "\n".join(lines)
+
+
+def _format_summary(artifact: dict[str, Any]) -> str:
+    lines = [
+        f"Калибровка Ru-hard: {artifact['method_version']}",
+        f"Цель: {artifact['target']} — {TARGET_LABELS[artifact['target']]}",
+        f"Протокол: {artifact['protocol']['folds']}-fold CV по группам; "
+        f"групп={artifact['protocol']['groups']}, записей={artifact['protocol']['records']}",
+    ]
+    candidates = artifact["metrics"]["cv_candidates"]
+    for method, values in candidates.items():
+        lines.append(_format_metrics(f"CV {method}", values["metrics"]))
+    selected = artifact["metrics"]["cv_selected"]
+    lines.append(f"Выбран метод: {selected['method']} (по CV Brier)")
+    for breakdown_name, values in selected["breakdown"].items():
+        lines.append(_format_metrics(f"CV {breakdown_name}", values))
+    for genre, entry in artifact["external_validation"].items():
+        for name, metrics in entry.items():
+            lines.append(_format_metrics(f"Внешний жанр {genre}/{name}", metrics))
     return "\n".join(lines)
 
 
@@ -549,29 +658,46 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--features", type=Path, required=True)
     parser.add_argument(
-        "--output",
+        "--external-features",
         type=Path,
-        default=Path("calibration/artifacts/ru-hard-calibration-v1.json"),
+        action="append",
+        default=[],
+        help="JSONL признаков другого жанра для внешней проверки; можно повторять",
+    )
+    parser.add_argument(
+        "--output-dir",
+        type=Path,
+        default=Path("calibration/artifacts"),
     )
     parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--folds", type=int, default=5)
     parser.add_argument("--bootstrap", type=int, default=200)
     parser.add_argument("--quiet", action="store_true")
     args = parser.parse_args(argv)
 
     records = load_features(args.features)
-    artifact = fit_and_evaluate(
-        records,
-        seed=args.seed,
-        bootstrap_iterations=args.bootstrap,
-    )
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(
-        json.dumps(artifact, ensure_ascii=False, indent=2, allow_nan=False) + "\n",
-        encoding="utf-8",
-    )
-    if not args.quiet:
-        print(_format_summary(artifact))
-        print(f"Артефакт: {args.output}")
+    external_records: list[FeatureRecord] = []
+    for path in args.external_features:
+        external_records.extend(load_features(path))
+    args.output_dir.mkdir(parents=True, exist_ok=True)
+    for target in (TARGET_HUMAN_VS_AI, TARGET_HUMAN_VS_ANY_AI):
+        artifact = fit_with_cv(
+            records,
+            target=target,
+            folds=args.folds,
+            seed=args.seed,
+            bootstrap_iterations=args.bootstrap,
+            external_records=external_records,
+        )
+        output = args.output_dir / OUTPUT_FILES[target]
+        output.write_text(
+            json.dumps(artifact, ensure_ascii=False, indent=2, allow_nan=False) + "\n",
+            encoding="utf-8",
+        )
+        if not args.quiet:
+            print(_format_summary(artifact))
+            print(f"Артефакт: {output}")
+            print()
     return 0
 
 

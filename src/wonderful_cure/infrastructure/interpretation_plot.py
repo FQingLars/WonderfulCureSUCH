@@ -12,6 +12,7 @@ from pathlib import Path
 
 from wonderful_cure.domain.models import (
     AnalysisReport,
+    CalibrationResult,
     EmpiricalInterpretation,
     InterpretationComponent,
 )
@@ -27,12 +28,13 @@ _GRID = "#d9d9d9"
 def _draw_gauge(
     ax: object,
     interpretation: EmpiricalInterpretation,
+    calibration: CalibrationResult | None = None,
 ) -> None:
     from matplotlib.patches import Circle, FancyArrowPatch, Wedge
 
     gauge = ax
     gauge.set_xlim(-1.18, 1.18)  # type: ignore[attr-defined]
-    gauge.set_ylim(-0.58, 1.18)  # type: ignore[attr-defined]
+    gauge.set_ylim(-0.78 if calibration is not None else -0.58, 1.18)  # type: ignore[attr-defined]
     gauge.set_aspect("equal")  # type: ignore[attr-defined]
     gauge.axis("off")  # type: ignore[attr-defined]
 
@@ -123,6 +125,21 @@ def _draw_gauge(
         fontsize=8.5,
         color=_MUTED,
     )
+    if calibration is not None:
+        gauge.text(  # type: ignore[attr-defined]
+            0.0,
+            -0.69,
+            (
+                "Калиброванная вероятность: "
+                f"{format_percent(calibration.probability)} "
+                f"({calibration.probability:.3f})"
+            ),
+            ha="center",
+            va="center",
+            fontsize=10,
+            fontweight="bold",
+            color=_ACCENT,
+        )
 
 
 def _draw_radar(
@@ -288,7 +305,7 @@ def write_interpretation_png(
     )
 
     gauge_axes = figure.add_axes((0.035, 0.33, 0.40, 0.54))
-    _draw_gauge(gauge_axes, interpretation)
+    _draw_gauge(gauge_axes, interpretation, report.calibration)
 
     radar_axes = figure.add_axes((0.48, 0.33, 0.46, 0.54), projection="polar")
     _draw_radar(radar_axes, interpretation)

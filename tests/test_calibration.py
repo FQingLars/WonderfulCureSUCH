@@ -11,9 +11,9 @@ from calibration.fit_calibration import (
     DISCLAIMER,
     FeatureRecord,
     evaluate_predictions,
-    fit_and_evaluate,
     fit_isotonic,
     fit_platt,
+    fit_with_cv,
     load_features,
     reliability_bins,
 )
@@ -23,6 +23,11 @@ from calibration.ru_hard import (
     load_genre,
     select_groups,
     split_counts,
+)
+from wonderful_cure.domain.calibration import (
+    CALIBRATION_SCHEMA_VERSION,
+    TARGET_HUMAN_VS_AI,
+    TARGET_HUMAN_VS_ANY_AI,
 )
 
 
@@ -200,8 +205,8 @@ def test_platt_and_isotonic_are_monotonic_on_toy_data() -> None:
 
     platt = fit_platt(scores, labels)
     isotonic = fit_isotonic(scores, labels)
-    platt_probabilities = platt.predict(scores)
-    isotonic_probabilities = isotonic.predict(scores)
+    platt_probabilities = platt.predict_many(scores)
+    isotonic_probabilities = isotonic.predict_many(scores)
 
     assert platt.coefficient > 0
     assert all(left <= right for left, right in itertools.pairwise(platt_probabilities))
@@ -225,24 +230,34 @@ def test_reliability_and_evaluation_metrics_are_valid() -> None:
     assert metrics["n"] == 4
 
 
-def test_fit_and_evaluate_produces_serializable_artifact() -> None:
-    artifact = fit_and_evaluate(_features(), seed=0, bootstrap_iterations=10)
+def test_fit_with_cv_produces_serializable_artifact() -> None:
+    artifact = fit_with_cv(
+        _features(),
+        target=TARGET_HUMAN_VS_AI,
+        folds=3,
+        seed=0,
+        bootstrap_iterations=10,
+    )
 
-    assert artifact["method_version"].startswith("ru-hard-")
+    assert artifact["schema_version"] == CALIBRATION_SCHEMA_VERSION
+    assert artifact["method_version"].startswith("ru-hard-human-vs-ai-")
     assert artifact["disclaimer"] == DISCLAIMER
-    assert artifact["metrics"]["test_selected"]["n"] == 4
-    assert 0.0 <= artifact["metrics"]["test_selected"]["brier"] <= 1.0
-    assert artifact["metrics"]["test_selected"]["roc_auc_raw_score"] > 0.9
+    assert artifact["target"] == TARGET_HUMAN_VS_AI
+    selected = artifact["metrics"]["cv_selected"]["metrics"]
+    assert selected["n"] == 12
+    assert 0.0 <= selected["brier"] <= 1.0
+    assert selected["roc_auc_raw_score"] > 0.9
     assert artifact["calibration"]["selected_method"] in {"platt", "isotonic"}
+    assert artifact["protocol"]["kind"] == "grouped_kfold_cv"
+    assert "bootstrap" in selected
     encoded = json.dumps(artifact, ensure_ascii=False, allow_nan=False)
     assert "ru-hard-" in encoded
-    assert "bootstrap" in artifact["metrics"]["test_selected"]
 
 
-def test_robustness_includes_rewritten_test_records() -> None:
+def test_any_ai_target_reports_rewritten_breakdown() -> None:
     records = list(_features())
     for record in list(records):
-        if record.split == "test" and record.source == "ai":
+        if record.source == "ai":
             records.append(
                 replace(
                     record,
@@ -251,18 +266,56 @@ def test_robustness_includes_rewritten_test_records() -> None:
                     paraphrasing_type="LP",
                 )
             )
-    artifact = fit_and_evaluate(tuple(records), seed=0, bootstrap_iterations=0)
+    artifact = fit_with_cv(
+        tuple(records),
+        target=TARGET_HUMAN_VS_ANY_AI,
+        folds=3,
+        seed=0,
+        bootstrap_iterations=0,
+    )
 
-    assert artifact["robustness_test"]["ai+rew"]["n"] == 4
-    assert "ai+rew_by_generator" in artifact["robustness_test"]
+    selected = artifact["metrics"]["cv_selected"]
+    assert selected["metrics"]["n"] == 18
+    assert selected["breakdown"]["ai+rew_vs_human"]["n"] == 12
 
 
-def test_fit_and_evaluate_rejects_group_leakage() -> None:
-    records = _features()
-    leaked = (replace(records[0], split="test"), *records[1:])
+def test_external_validation_is_reported_per_genre() -> None:
+    external_base = [
+        replace(record, genre="news") for record in _features() if record.split == "test"
+    ]
+    external = tuple(
+        [
+            *external_base,
+            *[
+                replace(record, source="ai+rew", label=None)
+                for record in external_base
+                if record.source == "ai"
+            ],
+        ]
+    )
+    artifact = fit_with_cv(
+        _features(),
+        target=TARGET_HUMAN_VS_AI,
+        folds=3,
+        seed=0,
+        bootstrap_iterations=0,
+        external_records=external,
+    )
 
-    with pytest.raises(ValueError, match="утечка"):
-        fit_and_evaluate(leaked)
+    assert set(artifact["external_validation"]) == {"news"}
+    entry = artifact["external_validation"]["news"]
+    assert entry["ai_vs_human"]["n"] == 4
+    assert entry["ai+rew_vs_human"]["n"] == 4
+    assert entry["any_ai_vs_human"]["n"] == 6
+
+
+def test_fit_with_cv_validates_target_and_folds() -> None:
+    with pytest.raises(ValueError, match="цель"):
+        fit_with_cv(_features(), target="unknown", folds=3, bootstrap_iterations=0)
+    with pytest.raises(ValueError, match="фолдов"):
+        fit_with_cv(_features(), target=TARGET_HUMAN_VS_AI, folds=1)
+    with pytest.raises(ValueError, match="групп меньше"):
+        fit_with_cv(_features(), target=TARGET_HUMAN_VS_AI, folds=20, bootstrap_iterations=0)
 
 
 def test_fit_requires_both_classes() -> None:

@@ -109,8 +109,9 @@ def test_cli_analyze_writes_json_report(tmp_path: Path, monkeypatch: pytest.Monk
 
     assert result.exit_code == 0, result.output
     data = json.loads(output.read_text(encoding="utf-8"))
-    assert data["schema_version"] == 3
+    assert data["schema_version"] == 4
     assert data["empirical_interpretation"]["primary_level"]["label"]
+    assert data["calibration"] is None
     assert len(data["sentence_interpretations"]) == 2
     assert data["document"]["source"] == str(source)
     assert data["document"]["format"] == "txt"
