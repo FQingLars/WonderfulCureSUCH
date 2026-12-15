@@ -398,6 +398,41 @@ uv run python calibration/kalman_adaptive_experiment.py --seed 0 \
 наиболее сбалансированным оказался вариант с локальным правдоподобием. Фильтр
 по-прежнему не входит в основной CLI.
 
+### Калибровка на Ru-hard
+
+Офлайн-калибровка эмпирического индекса на выборке
+[`Ru-hard-detection-dataset`](https://github.com/CoffeBank/Ru-hard-detection-dataset)
+(жанр `scientific_texts`, групповое разбиение по исходным текстам, Platt и
+isotonic, метрики ROC-AUC/Brier/ECE с групповым bootstrap). Датасет в
+репозиторий не коммитится; результат сохраняется в JSON-артефакт
+`calibration/artifacts/ru-hard-calibration-v1.json`.
+
+```bash
+uv run python -m calibration.extract_features \
+  --root datasets/ru-hard-detection \
+  --genre scientific_texts \
+  --limit-groups 120 \
+  --seed 0 \
+  --output reports/ru-hard-features.jsonl \
+  --model Qwen/Qwen2.5-0.5B \
+  --local-files-only
+
+uv run python -m calibration.fit_calibration \
+  --features reports/ru-hard-features.jsonl \
+  --output calibration/artifacts/ru-hard-calibration-v1.json \
+  --seed 0 \
+  --bootstrap 200
+```
+
+На выборке из 120 групп (360 документов, `scientific_texts`) выбран isotonic
+по validation Brier; на отложенном test (48 документов) ROC-AUC `0.939`, Brier
+`0.105`, ECE `0.049`. На перефразированных `ai+rew` качество заметно ниже
+(AUC `0.684`), поэтому порог 0.5 к ним без отдельной калибровки не применять.
+
+Подробности, таблицы, ограничения и дисклеймер — в
+[`calibration/README.md`](calibration/README.md). Калиброванный артефакт пока не
+подключён к `analyze`: основной отчёт остаётся эмпирическим.
+
 ## Структура проекта
 
 ```text
@@ -409,7 +444,7 @@ src/wonderful_cure/
 └── cli.py           # CLI и сборка зависимостей
 tests/               # быстрые тесты и slow-интеграция
 benchmarks/          # замеры полного сценария анализа
-calibration/         # офлайн-эксперименты и будущая калибровка
+calibration/         # офлайн-эксперименты и калибровка на Ru-hard
 models/              # локальные модели, не коммитятся
 reports/             # результаты анализа, не коммитятся
 ```
